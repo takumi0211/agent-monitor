@@ -10,9 +10,12 @@ struct TaskEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Name & goal").font(.headline).foregroundStyle(Color.ink)
+            Text(draft.row.sourceTitle == nil ? "Name & goal" : "Thread goal").font(.headline).foregroundStyle(
+                Color.ink)
             Text(draft.originalName).font(.system(size: 11)).foregroundStyle(Color.muted).lineLimit(1)
-            TextField("Task name", text: $draft.name).focused($focused).onSubmit(save)
+            if draft.row.sourceTitle == nil {
+                TextField("Task name", text: $draft.name).focused($focused).onSubmit(save)
+            }
             TextField("何ができたら完了？", text: $draft.goal, axis: .vertical).lineLimit(1...3)
             if !listed {
                 Text("このタスクは一覧にありません。入力内容は保存できます。").font(.system(size: 11)).foregroundStyle(Color.muted)
@@ -130,7 +133,7 @@ struct TaskRow: View {
             }
         }
         .contextMenu {
-            Button("Edit name & goal…") { edit(row) }
+            Button(row.sourceTitle == nil ? "Edit name & goal…" : "Edit goal…") { edit(row) }
             if model.names[row.uid] != nil || model.goals[row.uid] != nil {
                 Button("Use automatic summary") {
                     model.rename(row, to: "")

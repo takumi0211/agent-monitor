@@ -399,7 +399,8 @@ final class CodexReader: @unchecked Sendable {
                     note: note, cli: field(7) == "cli", parent: parent,
                     tool: activePhases.contains(phase) ? log.tool : nil, recentTools: log.recentTools,
                     request: log.requestText, rolloutPath: field(7) == "cli" ? path : nil,
-                    model: field(8).isEmpty ? nil : String(field(8).prefix(80))))
+                    model: field(8).isEmpty ? nil : String(field(8).prefix(80)),
+                    threadTitle: isChild || name.isEmpty ? nil : name))
         }
         let ids = Set(result.map(\.id))
         cache = cache.filter { ids.contains($0.key) }

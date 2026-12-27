@@ -33,6 +33,12 @@ struct Session: Identifiable, Hashable {
     var rolloutPath: String?
     var model: String?
     var indexPending = false
+    // The original app's label, separate from any report or generated fallback.
+    var threadTitle: String?
+    var sourceTitle: String? {
+        guard parent == nil, let threadTitle, !threadTitle.isEmpty else { return nil }
+        return threadTitle
+    }
     var displayModel: String {
         guard let model else { return sourceLabel }
         if model.hasPrefix("gemini-4-neon") { return "Neon" }

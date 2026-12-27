@@ -228,7 +228,7 @@ private enum AgyReader {
                 started: start.timeIntervalSince1970 > 0 && start <= updated ? start : nil,
                 updated: updated, cwd: workspace?.path,
                 note: phase == .waiting ? "Waiting step · reason unavailable" : "",
-                cli: cli || text(q, 7).hasSuffix("_CLI"))
+                cli: cli || text(q, 7).hasSuffix("_CLI"), threadTitle: name.isEmpty ? nil : name)
             let parent = text(q, 9)
             if parent != id && UUID(uuidString: parent) != nil { item.parent = Provider.agy.rawValue + parent }
             result.append(item)

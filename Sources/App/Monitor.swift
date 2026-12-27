@@ -40,6 +40,7 @@ import Foundation
     }
 
     func name(_ row: Session) -> String {
+        if let title = row.sourceTitle { return title }
         if let custom = names[row.uid] { return custom }
         if let title = validBrief(row)?.name, !title.isEmpty { return title }
         return row.title

@@ -338,7 +338,7 @@ final class ClaudeReader: @unchecked Sendable {
                     note: d == nil ? "Claude Code · Local history" : "Claude Code · Session status",
                     cli: (d?["entrypoint"] as? String).map { $0 != "claude-desktop" } ?? log.cli,
                     tool: active ? tools.first : nil, recentTools: log.recentTools, request: log.requestText,
-                    model: log.model))
+                    model: log.model, threadTitle: log.title ?? (d?["name"] as? String)))
         }
         let parents = Dictionary(output.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for file in files {

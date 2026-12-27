@@ -44,6 +44,22 @@ enum MonitorChecks {
         restored.setGoal(approval, "")
         precondition(restored.goal(approval) == "Updated")
 
+        var titled = parent
+        titled.threadTitle = "Original app thread"
+        monitor.briefs[titled.uid] = Brief(
+            name: "Luna headline", goal: "Finish", date: now, stamp: now,
+            input: Luna.fingerprint(titled), activity: "Inspect results")
+        precondition(monitor.name(titled) == "Original app thread" && monitor.caption(titled) == "Inspect results")
+        titled.threadTitle = "Renamed in app"
+        precondition(monitor.name(titled) == "Renamed in app")
+        titled.parent = first.uid
+        precondition(monitor.name(titled) == "Luna headline")
+        titled.parent = nil
+        monitor.rename(titled, to: "Manual")
+        precondition(monitor.name(titled) == "Renamed in app")
+        titled.threadTitle = nil
+        precondition(monitor.name(titled) == "Manual")
+
         let ranges = [-87000 ... -85800, -86000 ... -85500, -30...20]
         let clipped = ActivityWindow.merge(
             ranges.map {

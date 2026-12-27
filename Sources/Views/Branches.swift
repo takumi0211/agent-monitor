@@ -26,7 +26,7 @@ struct Branches: View {
     private struct Layout {
         let nodes: [Session]
         let points: [String: CGPoint]
-        var root = CGPoint(x: 170, y: 26)
+        var root = CGPoint(x: 170, y: 54)
     }
 
     private func layout() -> Layout {
@@ -59,19 +59,19 @@ struct Branches: View {
         for (node, group) in zip(roots, groups) {
             let width = max(group.count, 1)
             let center = CGFloat(column) + CGFloat(width - 1) / 2
-            points[node.uid] = CGPoint(x: start + center * pitch, y: 62)
+            points[node.uid] = CGPoint(x: start + center * pitch, y: 86)
             for (offset, child) in group.enumerated() {
-                points[child.uid] = CGPoint(x: start + CGFloat(column + offset) * pitch, y: 102)
+                points[child.uid] = CGPoint(x: start + CGFloat(column + offset) * pitch, y: 122)
             }
             column += width
         }
-        return Layout(nodes: roots + groups.flatMap { $0 }, points: points, root: CGPoint(x: 170, y: 19))
+        return Layout(nodes: roots + groups.flatMap { $0 }, points: points, root: CGPoint(x: 170, y: 48))
     }
     private func point(_ i: Int, _ count: Int) -> CGPoint {
         let u = CGFloat(i) - CGFloat(count - 1) / 2
         let offset = u * min(48, 286 / CGFloat(max(count - 1, 1)))
         let tier: CGFloat = count > 14 && i.isMultiple(of: 2) ? 25 : 0
-        return CGPoint(x: 170 + offset, y: 103 - 20 * pow(offset / 146, 2) - tier)
+        return CGPoint(x: 170 + offset, y: 113 - 20 * pow(offset / 146, 2) - tier)
     }
 
     private func summary(_ rows: [Session]) -> String {
@@ -104,7 +104,7 @@ struct Branches: View {
         let multiple = TaskTree(model.treeRows).entries().filter { $0.depth == 0 && $0.count > 0 }.count > 1
         let hovered = shown.first { $0.uid == hover }
         let roster = parent == nil ? model.rows : children
-        let current = hovered ?? parent
+        let current = hovered ?? parent ?? roster.first
         let visibleIDs = Set(shown.map(\.uid))
         let overflow = roster.filter { !visibleIDs.contains($0.uid) }
         return VStack(spacing: 0) {
@@ -154,31 +154,31 @@ struct Branches: View {
                             }
                         }
                     }
-                }.frame(width: 340, height: 116)
-                Button {
-                    if let parent { open(parent) }
-                } label: {
-                    HStack(spacing: 6) {
-                        if let parent {
-                            ProviderMark(provider: parent.provider).frame(width: 16, height: 16)
-                        } else {
-                            Image(systemName: "circle.circle.fill").foregroundStyle(Color.accentInk)
-                        }
-                        if let parent {
-                            Text(model.name(parent)).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                                .foregroundStyle(Color.ink)
-                        }
-                    }.padding(.horizontal, 10).frame(height: 28)
-                        .background(Capsule().fill(Color(red: 0.105, green: 0.11, blue: 0.10)))
-                        .overlay(Capsule().strokeBorder((parent?.signal ?? Color.accentInk).opacity(0.42)))
-                        .shadow(color: (parent?.signal ?? .accentInk).opacity(0.14), radius: 7)
-                        .frame(maxWidth: 192)
-                }.buttonStyle(.plain).position(plot.root).disabled(parent == nil).help(
-                    parent?.tool.map { "Tool · " + $0 } ?? "Open parent"
-                )
-                .accessibilityLabel(parent.map { "Lead, " + spoken($0) } ?? "No lead")
-                .accessibilityHint("Shows details")
-                .accessibilityHidden(parent == nil)
+                }.frame(width: 340, height: 136)
+                if parent != nil {
+                    Rectangle().fill(Color.accentInk.opacity(0.46)).frame(width: 1, height: plot.root.y - 21)
+                        .position(x: 170, y: (plot.root.y + 21) / 2).accessibilityHidden(true)
+                }
+                HStack(spacing: 5) {
+                    Image(systemName: "laptopcomputer").font(.system(size: 15, weight: .medium))
+                    Text("You").font(.system(size: 11, weight: .medium))
+                }.foregroundStyle(Color.ink)
+                    .help("You · MacBook").accessibilityElement(children: .combine)
+                    .position(x: 170, y: parent == nil ? plot.root.y : 12)
+                if let parent {
+                    Button {
+                        open(parent)
+                    } label: {
+                        ZStack {
+                            Circle().fill(Color(red: 0.095, green: 0.1, blue: 0.095))
+                            Circle().strokeBorder(parent.signal.opacity(0.78), lineWidth: 1.4)
+                            ProviderMark(provider: parent.provider).frame(width: 20, height: 20)
+                        }.frame(width: 32, height: 32).shadow(color: parent.signal.opacity(0.24), radius: 7)
+                    }.buttonStyle(.plain).position(plot.root)
+                        .help(model.name(parent) + " · " + parent.displayModel)
+                        .accessibilityLabel("Lead, " + spoken(parent))
+                        .accessibilityHint("Shows details")
+                }
                 if multiple {
                     arrow(-1).position(x: 29, y: plot.root.y)
                     arrow(1).position(x: 311, y: plot.root.y)
@@ -186,11 +186,11 @@ struct Branches: View {
                 ForEach(shown, id: \.uid) { node in
                     leaf(node, detailed: shown.count <= 9).position(plot.points[node.uid] ?? plot.root)
                 }
-            }.frame(width: 340, height: 116)
+            }.frame(width: 340, height: 136)
             VStack(spacing: 4) {
                 if let current {
                     HStack(spacing: 5) {
-                        Text(hovered == nil ? current.displayModel : model.name(current)).foregroundStyle(Color.ink)
+                        Text(model.name(current)).foregroundStyle(Color.ink).help(model.name(current))
                         Text("·").foregroundStyle(Color.muted)
                         Text(current.phase.label).foregroundStyle(current.signal)
                     }.font(.system(size: 12, weight: .medium))
@@ -200,7 +200,7 @@ struct Branches: View {
                     Text(roster.isEmpty ? "All quiet" : "Recent sessions").foregroundStyle(Color.ink)
                 }
             }.lineLimit(1).frame(height: 38).padding(.horizontal, 12)
-        }.frame(width: 340, height: 196)
+        }.frame(width: 340, height: 216)
             .background(
                 RadialGradient(
                     colors: [Color.accentInk.opacity(0.067), Color.white.opacity(0.024)], center: .top,
