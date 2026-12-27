@@ -55,7 +55,7 @@ The menu bar normally counts running tasks. **!** switches the count to tasks wa
 
 ## Read token usage
 
-The dashboard adds up **IN** (new input, including cache writes), **CACHE** (reused input) and **OUT** (output) across listed sessions. Open a task to see its own breakdown, including for ten minutes after it finishes. Hover over a count for the full number. **≥** marks incomplete coverage and **—** means unavailable.
+Open a task to see **IN** (new input, including cache writes), **CACHE** (reused input) and **OUT** (output). Counts use k, M and B and stay visible for ten minutes after completion. Hover over a count for the full number. **≥** marks incomplete coverage and **—** means unavailable.
 
 ## Keep CLI workers under the right thread
 
@@ -65,7 +65,7 @@ Use [the bundled launcher](docs/delegation.md) for new cross-app workers. It rec
 
 Monitoring reads local session records and infers status. Delayed writes and missing events can affect the results. Agent cannot approve requests.
 
-**Luna is off by default.** Enabling it sends excerpts and tool names through your authenticated Codex CLI and consumes quota. Masking can miss sensitive text. Read [what gets sent and stored](docs/reference.md#optional-luna-summaries) before enabling it. Luna generates Japanese summaries. Some in-app help and consent text is also in Japanese.
+**Luna is off by default.** Enabling it sends excerpts and tool names through your authenticated Codex CLI and consumes quota. Masking can miss sensitive text. Read [what gets sent and stored](docs/reference.md#optional-luna-summaries) before enabling it. Luna generates Japanese summaries and saves local usage receipts for compatible versions of Token Ledger. Some in-app help and consent text is also in Japanese.
 
 ## Development
 

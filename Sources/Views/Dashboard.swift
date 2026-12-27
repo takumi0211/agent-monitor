@@ -230,7 +230,7 @@ import SwiftUI
             Toggle("履歴・目標設定済みのタスク・CLIの依頼も含める", isOn: $model.includeAll)
                 .font(.system(size: 11)).disabled(!model.enabled)
             Text(
-                "新しい依頼ごと・ツール変更時（最短5分間隔）に、タスク名・依頼の抜粋・ツール名をCodex CLI経由でGPT-6-Lunaに送信します。利用枠を消費します。一時セッションのためToken Ledgerの履歴には残りません。"
+                "新しい依頼ごと・ツール変更時（最短5分間隔）に、タスク名・依頼の抜粋・ツール名をCodex CLI経由でGPT-6-Lunaに送信します。利用枠を消費します。Token Ledger用に時刻・ID・モデル・トークン数をMacに保存します。"
             ).font(
                 .system(size: 11)
             )

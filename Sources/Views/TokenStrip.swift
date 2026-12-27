@@ -15,18 +15,21 @@ struct TokenStrip: View {
         .background(RoundedRectangle(cornerRadius: 9).fill(Color.ink.opacity(0.045)))
     }
 
+    static func compact(_ count: Int, partial: Bool = false) -> String {
+        let style = FloatingPointFormatStyle<Double>.number.locale(Locale(identifier: "en_US_POSIX"))
+            .precision(.significantDigits(1...3)).rounded(rule: partial ? .down : .toNearestOrEven)
+        for (scale, suffix) in [(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "k")] {
+            if count >= scale || (!partial && Double(count) >= Double(scale) * 0.9995 && scale > 1000) {
+                return (Double(count) / Double(scale)).formatted(style) + suffix
+            }
+        }
+        return String(count)
+    }
+
     private func item(_ label: String, _ count: Int?, _ description: String, _ tint: Color) -> some View {
         let prefix = totals.partial ? "≥" : ""
         let exact = count.map { prefix + $0.formatted() } ?? "—"
-        let short =
-            count.map { n in
-                prefix
-                    + (n < 10000
-                        ? n.formatted()
-                        : n.formatted(
-                            .number.notation(.compactName).precision(.significantDigits(1...3)).rounded(
-                                rule: totals.partial ? .down : .toNearestOrEven)))
-            } ?? "—"
+        let short = count.map { prefix + Self.compact($0, partial: totals.partial) } ?? "—"
         return HStack(spacing: 5) {
             Text(label).font(.system(size: 9, weight: .semibold)).tracking(0.6).foregroundStyle(tint)
             Text(short).font(.system(size: 13, weight: .medium, design: .rounded)).monospacedDigit()

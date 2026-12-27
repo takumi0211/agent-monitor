@@ -311,6 +311,24 @@ struct LunaCheck {
         draft.name = "Initial"
         draft.goal = "New"
         precondition(!draft.nameChanged && draft.goalChanged)
+        precondition(TokenStrip.compact(264000) == "264k")
+        precondition(TokenStrip.compact(1_010_000) == "1.01M")
+        precondition(TokenStrip.compact(1_360_000_000) == "1.36B")
+        let receipts = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: receipts) }
+        let events = """
+            {"type":"thread.started","thread_id":"00000000-0000-0000-0000-000000000001"}
+            {"type":"item.completed","text":"PRIVATE_TASK"}
+            {"type":"turn.completed","usage":{"input_tokens":500,"cached_input_tokens":300,"output_tokens":40,"extra":"PRIVATE_TASK"}}
+            """
+        for _ in 0..<2 { try LunaUsage.record(Data(events.utf8), at: Date(timeIntervalSince1970: 0), in: receipts) }
+        let files = try FileManager.default.contentsOfDirectory(
+            at: receipts.appendingPathComponent("1970/01/01"), includingPropertiesForKeys: nil)
+        precondition(files.count == 1)
+        let receipt = try String(contentsOf: files[0], encoding: .utf8)
+        precondition(
+            !receipt.contains("PRIVATE_TASK") && receipt.contains("token_count")
+                && receipt.contains("cached_input_tokens"))
         try inputs()
         retries()
         print("Luna offline OK")
