@@ -110,6 +110,10 @@ enum Luna {
         return row.updated <= brief.stamp
     }
 
+    static func attemptKey(_ row: Session, includeAll: Bool) -> String {
+        includeAll ? row.uid + ":" + fingerprint(row) : row.uid
+    }
+
     static func wants(_ row: Session, prior: Brief?, launched: Date, includeAll: Bool = false, now: Date) -> Bool {
         guard !row.indexPending || !row.request.isEmpty, row.phase != .unknown || includeAll,
             !row.request.isEmpty || !row.title.isEmpty,
@@ -123,6 +127,7 @@ enum Luna {
             return false
         }
         guard let prior else { return true }
+        if includeAll && !matches(prior, row) { return true }
         let toolsChanged = row.phase == .running && prior.tools != nil && prior.tools != toolNames(row)
         return (!matches(prior, row) || prior.activity == nil || toolsChanged)
             && now.timeIntervalSince(prior.date) >= interval
@@ -162,7 +167,7 @@ enum Luna {
             rows.lazy.filter { row in
                 needsSummary(
                     row, briefs: briefs, goals: goals, launched: launched, includeAll: includeAll, now: now)
-                    && retry.allows(row, last: attempts[row.uid], now: now)
+                    && retry.allows(row, last: attempts[attemptKey(row, includeAll: includeAll)], now: now)
             }.prefix(20))
     }
 

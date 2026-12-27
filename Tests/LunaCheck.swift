@@ -39,6 +39,16 @@ struct LunaCheck {
         precondition(!Luna.wants(b, prior: saved, launched: launched, now: base.addingTimeInterval(299)))
         precondition(Luna.wants(b, prior: saved, launched: launched, now: later))
 
+        let recent = base.addingTimeInterval(20)
+        let attempts = [Luna.attemptKey(a, includeAll: true): base]
+        func due(_ item: Session) -> Bool {
+            !Luna.batch(
+                [item], briefs: [a.uid: saved], goals: [:], attempts: attempts,
+                retry: Luna.Retry(), launched: launched, includeAll: true, now: recent
+            ).isEmpty
+        }
+        precondition(due(b) && !due(a) && !due(busy))
+
         // A changed secret alone never renews a summary; a visible change does.
         let first = row("Fix login\npassword: alpha")
         let rotated = row("Fix login\npassword: bravo")

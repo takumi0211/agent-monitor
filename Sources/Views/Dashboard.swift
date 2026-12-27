@@ -212,8 +212,10 @@ import SwiftUI
             Toggle("Luna summaries", isOn: $model.enabled).toggleStyle(.switch)
             Toggle("履歴・目標設定済みのタスク・CLIの依頼も含める", isOn: $model.includeAll)
                 .font(.system(size: 11)).disabled(!model.enabled)
-            Text("初回と変化時（最短5分間隔）に、タスク名・依頼の抜粋・ツール名をCodex CLI経由でGPT-6-Lunaに送信します。利用枠を消費します。").font(.system(size: 11))
-                .foregroundStyle(Color.accentInk)
+            Text("新しい依頼ごと・ツール変更時（最短5分間隔）に、タスク名・依頼の抜粋・ツール名をCodex CLI経由でGPT-6-Lunaに送信します。利用枠を消費します。").font(
+                .system(size: 11)
+            )
+            .foregroundStyle(Color.accentInk)
             Text(
                 "! の数字は入力・承認待ちの件数です。Team は選択した親の直属メンバー、All はすべてのタスクです。枝や行を選ぶと詳細が開きます。Back で戻り、Open で元の画面に移動します。右クリックで表示名とゴールを編集できます。\n\nClaude Code・Codex・Antigravity のローカルログから状態を推定しています。ログに残らない承認待ちや終了は、反映が遅れたり実際と異なる場合があります。トークン数は直近60秒の出力の目安です。\n\n終了するには、メニューバーのアイコンを右クリックして「Quit Agent」を選びます。"
             )

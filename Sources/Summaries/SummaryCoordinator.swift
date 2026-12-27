@@ -20,13 +20,16 @@ extension Monitor {
         refreshSummaryFailed()
         guard enabled, !summarizing, !CommandLine.arguments.contains("--capture") else { return }
         let now = Date()
-        let batch = Luna.batch(
+        let pending = Luna.batch(
             rows, briefs: briefs, goals: goals, attempts: attempts, retry: lunaRetry, launched: launched,
             includeAll: includeAll, now: now)
-        guard !batch.isEmpty else { return }
+        guard !pending.isEmpty else { return }
+        // Avoid making a short live job wait for a long history response.
+        let live = pending.filter { $0.phase == .running || $0.attention }
+        let batch = live.isEmpty ? pending : live
         // Attempts older than the longest delay no longer hold anything back.
         attempts = attempts.filter { now.timeIntervalSince($0.value) < Luna.Retry.longestDelay }
-        for row in batch { attempts[row.uid] = now }
+        for row in batch { attempts[Luna.attemptKey(row, includeAll: includeAll)] = now }
         summarizing = true
         DispatchQueue.global(qos: .utility).async {
             let summaries = Luna.summarize(batch)
