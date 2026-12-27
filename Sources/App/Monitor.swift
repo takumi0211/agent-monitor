@@ -5,6 +5,8 @@ import Foundation
     @Published var rows = [Session]()
     @Published private(set) var activity = ActivityWindow.Lanes()
     private(set) var routingRows = [Session]()
+    private(set) var contextRows = [Session]()
+    var treeRows: [Session] { rows + contextRows }
     @Published var agyUnavailable = false
     @Published var refreshed: Date?
     let launched = Date()
@@ -66,6 +68,17 @@ import Foundation
         let tasks = snapshot.visibleTasks
         let lanes = ActivityWindow.lanes(snapshot.rows, previous: activity, endingAt: snapshot.date)
         routingRows = snapshot.rows
+        // Retain expired ancestors solely as connectors, never as active tasks.
+        let records = Dictionary(uniqueKeysWithValues: routingRows.map { ($0.uid, $0) })
+        var seen = Set(tasks.map(\.uid))
+        contextRows = []
+        for task in tasks {
+            var next = task.parent
+            while let id = next, seen.insert(id).inserted, let ancestor = records[id] {
+                contextRows.append(ancestor)
+                next = ancestor.parent
+            }
+        }
         if rows != tasks { rows = tasks }
         if activity != lanes { activity = lanes }
         agyUnavailable = snapshot.agyUnavailable

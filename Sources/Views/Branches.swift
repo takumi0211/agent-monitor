@@ -16,16 +16,56 @@ struct Branches: View {
     let parent: Session?
     let children: [Session]
     let hover: String?
+    let switchTeam: (Int) -> Void
     let track: (String, Bool) -> Void
     let choose: (Session) -> Void
     let open: (Session) -> Void
     @EnvironmentObject var model: Monitor
     @Environment(\.accessibilityReduceMotion) var reduced
 
-    private var nodes: [Session] {
-        let visible = (parent == nil ? model.rows : children)
-        let limited = Array(visible.prefix(26))
-        return limited.sorted { ($0.started ?? $0.updated) < ($1.started ?? $1.updated) }
+    private struct Layout {
+        let nodes: [Session]
+        let points: [String: CGPoint]
+        var root = CGPoint(x: 170, y: 26)
+    }
+
+    private func layout() -> Layout {
+        let all = parent == nil ? model.rows : children
+        let direct = parent == nil ? all : all.filter { $0.parent == parent?.uid }
+        let byParent = Dictionary(grouping: children, by: { $0.parent ?? "" })
+        if !direct.contains(where: { byParent[$0.uid] != nil }) {
+            let nodes = all.prefix(26).sorted { ($0.started ?? $0.updated) < ($1.started ?? $1.updated) }
+            return Layout(
+                nodes: nodes,
+                points: Dictionary(
+                    uniqueKeysWithValues:
+                        nodes.enumerated().map { ($1.uid, point($0, nodes.count)) }))
+        }
+
+        // Allocate contiguous columns to each sibling group so no links cross.
+        let roots = Array(direct.prefix(12))
+        var budget = 12 - roots.count
+        var groups = [[Session]]()
+        for node in roots {
+            let group = Array((byParent[node.uid] ?? []).prefix(budget + 1))
+            budget -= max(0, group.count - 1)
+            groups.append(group)
+        }
+        let slots = groups.reduce(0) { $0 + max(1, $1.count) }
+        let pitch = min(64, 286 / CGFloat(max(1, slots - 1)))
+        let start = 170 - CGFloat(slots - 1) * pitch / 2
+        var points = [String: CGPoint]()
+        var column = 0
+        for (node, group) in zip(roots, groups) {
+            let width = max(group.count, 1)
+            let center = CGFloat(column) + CGFloat(width - 1) / 2
+            points[node.uid] = CGPoint(x: start + center * pitch, y: 62)
+            for (offset, child) in group.enumerated() {
+                points[child.uid] = CGPoint(x: start + CGFloat(column + offset) * pitch, y: 102)
+            }
+            column += width
+        }
+        return Layout(nodes: roots + groups.flatMap { $0 }, points: points, root: CGPoint(x: 170, y: 19))
     }
     private func point(_ i: Int, _ count: Int) -> CGPoint {
         let u = CGFloat(i) - CGFloat(count - 1) / 2
@@ -46,16 +86,42 @@ struct Branches: View {
         return parts.joined(separator: "   ·   ")
     }
 
+    private func arrow(_ direction: Int) -> some View {
+        let label = direction < 0 ? "Previous team" : "Next team"
+        return Button {
+            switchTeam(direction)
+        } label: {
+            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right")
+                .font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentInk)
+                .frame(width: 26, height: 26).background(Circle().fill(Color.ink.opacity(0.055)))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(label).accessibilityLabel(label)
+    }
+
     var body: some View {
-        let shown = nodes
-        let hovered = model.rows.first { $0.uid == hover }
+        let plot = layout()
+        let shown = plot.nodes
+        let multiple = TaskTree(model.treeRows).entries().filter { $0.depth == 0 && $0.count > 0 }.count > 1
+        let hovered = shown.first { $0.uid == hover }
         let roster = parent == nil ? model.rows : children
         let current = hovered ?? parent
+        let visibleIDs = Set(shown.map(\.uid))
+        let overflow = roster.filter { !visibleIDs.contains($0.uid) }
         return VStack(spacing: 0) {
             HStack {
-                Text(parent == nil ? "SESSIONS" : "SUBAGENTS").tracking(1.5)
+                Text(parent == nil ? "SESSIONS" : "TEAM TREE").tracking(1.5)
                 Spacer()
-                Text(summary(roster) + (roster.count > shown.count ? "   +\(roster.count - shown.count)" : ""))
+                Text(summary(roster))
+                if !overflow.isEmpty {
+                    Menu {
+                        ForEach(overflow, id: \.uid) { node in
+                            Button(model.name(node) + " · " + node.phase.label) { choose(node) }
+                        }
+                    } label: {
+                        Text("+\(overflow.count)").foregroundStyle(Color.accentInk)
+                    }
+                    .menuStyle(.borderlessButton).fixedSize().help("Other agents")
+                }
             }.font(.system(size: 10, weight: .medium)).monospacedDigit().foregroundStyle(Color.muted).padding(
                 .horizontal, 14)
             ZStack(alignment: .topLeading) {
@@ -64,13 +130,17 @@ struct Branches: View {
                 ) { tick in
                     Canvas { context, _ in
                         for (i, node) in shown.enumerated() {
-                            let p = point(i, shown.count)
-                            let focus = hover == node.uid
+                            guard let p = plot.points[node.uid] else { continue }
+                            let focus = hover == node.uid || hovered?.parent == node.uid
                             let live = node.phase == .running
                             let color = node.signal
                             var path = Path()
-                            path.move(to: CGPoint(x: 170, y: 26))
-                            path.addCurve(to: p, control1: CGPoint(x: 170, y: 58), control2: CGPoint(x: p.x, y: 37))
+                            let origin = node.parent.flatMap { plot.points[$0] } ?? plot.root
+                            let middle = (origin.y + p.y) / 2
+                            path.move(to: origin)
+                            path.addCurve(
+                                to: p, control1: CGPoint(x: origin.x, y: middle),
+                                control2: CGPoint(x: p.x, y: middle))
                             let bright = live || node.attention || focus
                             context.stroke(
                                 path, with: .color(color.opacity(focus ? 1 : bright ? 0.68 : 0.35)),
@@ -88,31 +158,39 @@ struct Branches: View {
                 Button {
                     if let parent { open(parent) }
                 } label: {
-                    ZStack {
-                        Circle().fill(Color(red: 0.11, green: 0.115, blue: 0.105))
-                        Circle().stroke((parent?.signal ?? Color.accentInk).opacity(0.5), lineWidth: 1)
-                        Image(
-                            systemName: parent == nil
-                                ? "circle.circle.fill" : "point.3.connected.trianglepath.dotted"
-                        )
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(
-                            parent?.signal ?? Color.accentInk)
-                    }.frame(width: 31, height: 31)
-                        .shadow(color: (parent?.signal ?? .accentInk).opacity(0.24), radius: 9)
-                }.buttonStyle(.plain).position(x: 170, y: 26).disabled(parent == nil).help(
+                    HStack(spacing: 6) {
+                        if let parent {
+                            ProviderMark(provider: parent.provider).frame(width: 16, height: 16)
+                        } else {
+                            Image(systemName: "circle.circle.fill").foregroundStyle(Color.accentInk)
+                        }
+                        if let parent {
+                            Text(model.name(parent)).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                                .foregroundStyle(Color.ink)
+                        }
+                    }.padding(.horizontal, 10).frame(height: 28)
+                        .background(Capsule().fill(Color(red: 0.105, green: 0.11, blue: 0.10)))
+                        .overlay(Capsule().strokeBorder((parent?.signal ?? Color.accentInk).opacity(0.42)))
+                        .shadow(color: (parent?.signal ?? .accentInk).opacity(0.14), radius: 7)
+                        .frame(maxWidth: 192)
+                }.buttonStyle(.plain).position(plot.root).disabled(parent == nil).help(
                     parent?.tool.map { "Tool · " + $0 } ?? "Open parent"
                 )
                 .accessibilityLabel(parent.map { "Lead, " + spoken($0) } ?? "No lead")
                 .accessibilityHint("Shows details")
                 .accessibilityHidden(parent == nil)
-                ForEach(Array(shown.enumerated()), id: \.element.uid) { i, node in
-                    leaf(node).position(point(i, shown.count))
+                if multiple {
+                    arrow(-1).position(x: 29, y: plot.root.y)
+                    arrow(1).position(x: 311, y: plot.root.y)
+                }
+                ForEach(shown, id: \.uid) { node in
+                    leaf(node, detailed: shown.count <= 9).position(plot.points[node.uid] ?? plot.root)
                 }
             }.frame(width: 340, height: 116)
             VStack(spacing: 4) {
                 if let current {
                     HStack(spacing: 5) {
-                        Text(model.name(current)).foregroundStyle(Color.ink)
+                        Text(hovered == nil ? current.displayModel : model.name(current)).foregroundStyle(Color.ink)
                         Text("·").foregroundStyle(Color.muted)
                         Text(current.phase.label).foregroundStyle(current.signal)
                     }.font(.system(size: 12, weight: .medium))
@@ -129,32 +207,33 @@ struct Branches: View {
                     startRadius: 0, endRadius: 230), in: RoundedRectangle(cornerRadius: 17))
     }
 
-    private func spoken(_ node: Session) -> String { model.name(node) + ", " + node.phase.label }
+    private func spoken(_ node: Session) -> String {
+        model.name(node) + ", " + node.displayModel + ", " + node.phase.label
+    }
 
-    private func leaf(_ node: Session) -> some View {
+    private func leaf(_ node: Session, detailed: Bool) -> some View {
         let selected = hover == node.uid
-        let size: CGFloat = selected ? 13 : 10
+        let size: CGFloat = detailed ? 26 : 19
+        let mark: CGFloat = detailed ? 16 : 12
         return Button {
             choose(node)
         } label: {
             ZStack {
-                if selected || node.phase == .running || node.attention {
-                    Circle().fill(node.signal.opacity(0.16)).frame(width: 21, height: 21)
+                Circle().fill(Color(red: 0.09, green: 0.095, blue: 0.09))
+                Circle().strokeBorder(node.signal.opacity(selected ? 1 : 0.72), lineWidth: selected ? 2 : 1)
+                ProviderMark(provider: node.provider).frame(width: mark, height: mark)
+                if node.attention || node.phase == .done || node.phase == .failed {
+                    let symbol =
+                        node.attention
+                        ? "exclamationmark.circle.fill"
+                        : node.phase == .done ? "checkmark.circle.fill" : "xmark.circle.fill"
+                    Image(systemName: symbol).font(.system(size: detailed ? 11 : 9, weight: .semibold))
+                        .foregroundStyle(node.signal).background(Circle().fill(.black))
+                        .offset(x: size * 0.37, y: -size * 0.34)
                 }
-                if node.phase == .running {
-                    Circle().fill(node.signal).frame(width: size, height: size).shadow(
-                        color: node.signal.opacity(0.6), radius: 4)
-                } else {
-                    Image(
-                        systemName: node.attention
-                            ? "exclamationmark.circle.fill"
-                            : node.phase == .done
-                                ? "checkmark.circle.fill" : node.phase == .failed ? "xmark.circle.fill" : "circle"
-                    )
-                    .foregroundStyle(node.signal.opacity(selected || node.attention ? 1 : 0.82)).font(
-                        .system(size: size))
-                }
-            }.frame(width: 22, height: 26).contentShape(Rectangle())
+            }.frame(width: size, height: size)
+                .shadow(color: node.signal.opacity(selected ? 0.48 : node.phase == .running ? 0.16 : 0), radius: 5)
+                .frame(width: detailed ? 29 : 22, height: detailed ? 30 : 24).contentShape(Circle())
         }.buttonStyle(.plain)
             .onHover { track(node.uid, $0) }
             .onDisappear { track(node.uid, false) }

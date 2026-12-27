@@ -36,20 +36,12 @@ struct TaskRow: View {
     let hovered: Bool
     let open: (Session) -> Void
     let edit: (Session) -> Void
+    let nested: Bool
+    let context: Bool
+    let select: (() -> Void)?
+    let count: Int
+    let waiting: Int
     @EnvironmentObject var model: Monitor
-
-    private static let logos: [Provider: NSImage] = {
-        var result: [Provider: NSImage] = [:]
-        for p in Provider.allCases {
-            let name: String = p == .agy ? "agy" : p == .claude ? "claude" : "codex"
-            if let url = Bundle.main.url(forResource: name, withExtension: "png"),
-                let image = NSImage(contentsOf: url)
-            {
-                result[p] = image
-            }
-        }
-        return result
-    }()
 
     private var live: Bool { row.phase == .running || row.attention }
     private var name: String { model.name(row) }
@@ -59,7 +51,7 @@ struct TaskRow: View {
     private var rate: String? {
         guard row.phase == .running, let n = row.tokens else { return nil }
         let count: String = n >= 1000 ? String(format: "%.1fk", Double(n) / 1000) : String(n)
-        return count + " tokens/min"
+        return count + (nested ? " tok/m" : " tokens/min")
     }
 
     private var details: String {
@@ -78,43 +70,65 @@ struct TaskRow: View {
     }
 
     var body: some View {
-        Button {
-            open(row)
-        } label: {
-            HStack(spacing: 12) {
-                logo.frame(width: 24, height: 24)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(name).font(.system(size: 12, weight: .medium)).foregroundColor(Color.ink)
-                    HStack(spacing: 5) {
-                        Text(row.displayModel).foregroundColor(Color.muted).truncationMode(.tail)
-                        Circle().fill(tint).frame(width: 4, height: 4)
-                        Text(row.phase.label).foregroundColor(tint).layoutPriority(2)
-                        if let tool = row.tool, row.attention || hovered {
-                            Text("· " + tool).foregroundStyle(Color.muted).layoutPriority(1)
+        HStack(spacing: 0) {
+            Button {
+                if let select { select() } else { open(row) }
+            } label: {
+                HStack(spacing: nested ? 8 : 10) {
+                    ProviderMark(provider: row.provider).frame(width: nested ? 18 : 22, height: nested ? 18 : 22)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(name).font(.system(size: 12, weight: count > 0 ? .semibold : .medium)).foregroundColor(
+                            Color.ink)
+                        HStack(spacing: 5) {
+                            Text(row.displayModel).foregroundColor(Color.muted).truncationMode(.tail)
+                            Circle().fill(tint).frame(width: 4, height: 4)
+                            Text(context ? "Parent" : row.phase.label).foregroundColor(context ? Color.muted : tint)
+                                .layoutPriority(2)
+                            if count > 0 {
+                                Text(
+                                    waiting > 0
+                                        ? "· \(waiting) waiting"
+                                        : (count == 1 ? "· 1 child" : "· \(count) children")
+                                )
+                                .foregroundStyle(waiting > 0 ? Color.orange : Color.accentInk).layoutPriority(2)
+                            } else if let tool = row.tool, row.attention || hovered {
+                                Text("· " + tool).foregroundStyle(Color.muted).layoutPriority(1)
+                            }
+                        }
+                        .font(.system(size: 10))
+                        if !context && !model.caption(row).isEmpty {
+                            Text(model.caption(row)).font(.system(size: 11)).foregroundStyle(Color.accentInk)
                         }
                     }
-                    .font(.system(size: 10))
-                    if !model.caption(row).isEmpty {
-                        Text(model.caption(row)).font(.system(size: 11)).foregroundStyle(Color.accentInk)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .trailing, spacing: 5) {
+                        if !context { elapsed.font(.system(size: 12).monospacedDigit()).foregroundColor(Color.ink) }
+                        if let rate, count == 0 {
+                            Text(rate).font(.system(size: 10).monospacedDigit()).foregroundColor(Color.muted)
+                        }
                     }
+                    .fixedSize()
                 }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 5) {
-                    elapsed.font(.system(size: 12).monospacedDigit()).foregroundColor(Color.ink)
-                    if let rate {
-                        Text(rate).font(.system(size: 10).monospacedDigit()).foregroundColor(Color.muted)
-                    }
-                }
-                .fixedSize()
+                .padding(.leading, count > 0 ? 1 : 10)
+                .padding(.trailing, count > 0 ? 2 : 10)
+                .frame(maxWidth: .infinity)
+                .frame(height: context || model.caption(row).isEmpty ? 53.25 : 71.25)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.ink.opacity(hovered ? 0.06 : 0)))
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 10)
-            .frame(width: 340, height: model.caption(row).isEmpty ? 53.25 : 71.25)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.ink.opacity(hovered ? 0.06 : 0)))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .help(details)
+            .opacity(context ? 0.7 : 1)
+            if count > 0 && !context {
+                Button {
+                    open(row)
+                } label: {
+                    Image(systemName: "info.circle").font(.system(size: 13)).foregroundStyle(Color.muted)
+                        .frame(width: 27, height: 40).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("Task details").accessibilityLabel("Details for " + name)
+            }
         }
-        .buttonStyle(.plain)
-        .help(details)
         .contextMenu {
             Button("Edit name & goal…") { edit(row) }
             if model.names[row.uid] != nil || model.goals[row.uid] != nil {
@@ -127,14 +141,6 @@ struct TaskRow: View {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(row.id, forType: .string)
             }
-        }
-    }
-
-    @ViewBuilder private var logo: some View {
-        if let image = Self.logos[row.provider] {
-            Image(nsImage: image).resizable().scaledToFit()
-        } else {
-            Circle().stroke(Color.muted, lineWidth: 1)
         }
     }
 

@@ -62,6 +62,9 @@ enum MonitorChecks {
         let tick = now.addingTimeInterval(1)
         dashboard.apply(SessionSnapshot(date: tick, rows: [finished], agyUnavailable: false))
         precondition(dashboard.rows.isEmpty && dashboard.activity[.codex] == finished.intervals)
+        dashboard.apply(SessionSnapshot(date: tick, rows: [finished, first], agyUnavailable: false))
+        precondition(dashboard.contextRows == [finished] && dashboard.rows == [first])
+        precondition(dashboard.running == 1 && dashboard.waiting == 0)
         for phase: Phase in [.running, .approval, .waiting, .failed, .idle, .unknown] {
             var old = finished
             old.phase = phase

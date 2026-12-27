@@ -32,3 +32,29 @@ extension Color {
     image.accessibilityDescription = waiting ? "Agent, waiting" : "Agent"
     return image
 }
+
+struct ProviderMark: View {
+    let provider: Provider
+
+    private static let logos: [Provider: NSImage] = {
+        var result: [Provider: NSImage] = [:]
+        for p in Provider.allCases {
+            let name: String = p == .agy ? "agy" : p == .claude ? "claude" : "codex"
+            if let url = Bundle.main.url(forResource: name, withExtension: "png"),
+                let image = NSImage(contentsOf: url)
+            {
+                result[p] = image
+            }
+        }
+        return result
+    }()
+
+    var body: some View {
+        if let image = Self.logos[provider] {
+            Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true)
+        } else {
+            Text(String(provider.rawValue.prefix(1))).font(.system(size: 10, weight: .bold)).foregroundStyle(
+                Color.ink)
+        }
+    }
+}

@@ -4,11 +4,11 @@ import Foundation
 func sampleTeam() -> [Session] {
     let now = Date()
     let team: [(Provider, String, Phase, String, String)] = [
-        (.claude, "Release", .running, "Prepare the next release", "Agent"),
+        (.claude, "Release preparation", .running, "Prepare the next release", "Agent"),
         (.codex, "Database migration", .approval, "Apply the reviewed schema", "Shell"),
         (.claude, "Search index", .running, "Index the sample library", "Edit"),
         (.agy, "Keyboard navigation", .running, "Reach every control by keyboard", "Read"),
-        (.codex, "Regression tests", .running, "Verify offline workflows", "Shell"),
+        (.codex, "Quality assurance", .running, "Verify offline workflows", "Shell"),
         (.claude, "Release notes", .running, "Summarize changes since v1.2", "Write"),
         (.agy, "Design review", .done, "Check contrast in both themes", ""),
         (.codex, "API reference", .done, "Document the new endpoints", ""),
@@ -20,7 +20,7 @@ func sampleTeam() -> [Session] {
             id: "sample-\(i)", provider: item.0, title: item.1, phase: item.2,
             started: start, updated: end, tokens: item.2 == .running ? 460 + i * 57 : nil,
             intervals: [DateInterval(start: start, end: end)],
-            parent: i == 0 ? nil : Provider.claude.rawValue + "sample-0",
+            parent: [nil, 0, 0, 2, nil, 4, 4, 0][i].map { team[$0].0.rawValue + "sample-" + String($0) },
             tool: item.4, goal: item.3)
     }
 }

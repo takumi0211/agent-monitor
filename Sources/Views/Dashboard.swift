@@ -8,22 +8,22 @@ import SwiftUI
     @State private var drafts = TaskDrafts()
     @State private var showInfo = false
 
-    private var leads: [Session] { nav.leads(model.rows) }
-    private var lead: Session? { nav.lead(model.rows) }
-    private var members: [Session] { nav.members(model.rows) }
+    private var leads: [Session] { nav.leads(model.treeRows) }
+    private var lead: Session? { nav.lead(model.treeRows) }
+    private var members: [Session] { nav.members(model.treeRows) }
 
     private func listed(_ row: Session) -> Bool { model.rows.contains { $0.uid == row.uid } }
     private func toggle(_ row: Session) {
         drafts.prune()
-        nav.toggle(row, rows: model.rows, seen: model.refreshed)
+        nav.toggle(row, rows: model.treeRows, seen: model.refreshed)
     }
     private func reveal(_ node: Session) {
         drafts.prune()
-        nav.reveal(node, rows: model.rows, seen: model.refreshed)
+        nav.reveal(node, rows: model.treeRows, seen: model.refreshed)
     }
     private func revealBranch(_ node: Session) {
         drafts.prune()
-        nav.revealBranch(node, rows: model.rows, seen: model.refreshed)
+        nav.revealBranch(node, rows: model.treeRows, seen: model.refreshed)
     }
     private func edit(_ row: Session) { drafts.begin(row, name: model.name(row), goal: model.goal(row)) }
     // Return can reach both the text field and the default button; the second call finds no draft.
@@ -84,6 +84,7 @@ import SwiftUI
                     Spacer()
                     Branches(
                         parent: lead, children: members, hover: nav.hover?.uid,
+                        switchTeam: { nav.cycle($0, rows: model.treeRows) },
                         track: { nav.track($0, .branch, inside: $1) },
                         choose: revealBranch, open: reveal
                     ).environmentObject(model)
@@ -94,16 +95,18 @@ import SwiftUI
             VStack(alignment: .leading, spacing: 12) {
                 header.frame(height: 28)
                 TaskList(
-                    rows: nav.filtered(model.rows), open: toggle, edit: edit,
+                    entries: nav.entries(model.treeRows, context: Set(model.contextRows.map(\.uid))),
+                    selected: lead?.uid, fold: { nav.fold($0) }, select: { nav.select($0) }, open: toggle,
+                    edit: edit,
                     hover: nav.hover?.uid, track: { nav.track($0, .row, inside: $1) },
                     pinned: nav.pin?.uid, jump: nav.jump, finish: { nav.finish($0) }
                 )
-                .environmentObject(model).id(nav.listID(model.rows))
+                .environmentObject(model).id(nav.listID(model.treeRows))
             }.frame(width: 340)
         }.padding(22)
             .frame(width: 748, height: 514)
             .background(backdrop)
-            .onChange(of: model.refreshed) { nav.refresh(model.rows, at: model.refreshed) }
+            .onChange(of: model.refreshed) { nav.refresh(model.treeRows, at: model.refreshed) }
             .onChange(of: lead?.uid, initial: true) { _, uid in
                 if let uid { nav.adopt(lead: uid) }
                 if CommandLine.arguments.contains("--capture") && CommandLine.arguments.contains("--inspect-test"),
@@ -142,7 +145,7 @@ import SwiftUI
 
     private var header: some View {
         HStack(spacing: 0) {
-            if nav.scope == .team, let lead {
+            if nav.activeScope(model.treeRows) == .team, let lead {
                 Menu {
                     ForEach(leads, id: \.uid) { item in
                         Button(model.name(item)) { nav.showTeam(of: item.uid) }
@@ -166,7 +169,7 @@ import SwiftUI
     }
 
     private func scopeButton(_ tab: TaskScope) -> some View {
-        let selected: Bool = nav.activeScope(model.rows) == tab
+        let selected: Bool = nav.activeScope(model.treeRows) == tab
         return Button {
             nav.show(tab)
         } label: {
@@ -217,7 +220,7 @@ import SwiftUI
             )
             .foregroundStyle(Color.accentInk)
             Text(
-                "! の数字は入力・承認待ちの件数です。Team は選択した親の直属メンバー、All は実行中・待機中と直近5分のタスクです。Activity には過去24時間の稼働を表示します。枝や行を選ぶと詳細が開きます。Back で戻り、Open で元の画面に移動します。右クリックで表示名とゴールを編集できます。\n\nClaude Code・Codex・Antigravity のローカルログから状態を推定しています。ログに残らない承認待ちや終了は、反映が遅れたり実際と異なる場合があります。トークン数は直近60秒の出力の目安です。\n\n終了するには、メニューバーのアイコンを右クリックして「Quit Agent」を選びます。"
+                "! の数字は入力・承認待ちの件数です。Team は選択した親の配下、All は実行中・待機中と直近5分のタスクです。Activity には過去24時間の稼働を表示します。親の名前でツリーを切り替え、矢印で開閉します。詳細は ⓘ または子の行から確認できます。Back で戻り、Open で元の画面に移動します。右クリックで表示名とゴールを編集できます。\n\nClaude Code・Codex・Antigravity のローカルログから状態を推定しています。ログに残らない承認待ちや終了は、反映が遅れたり実際と異なる場合があります。トークン数は直近60秒の出力の目安です。\n\n終了するには、メニューバーのアイコンを右クリックして「Quit Agent」を選びます。"
             )
             .font(.system(size: 12)).lineSpacing(4).foregroundStyle(Color.ink)
             .fixedSize(horizontal: false, vertical: true)

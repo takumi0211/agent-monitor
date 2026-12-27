@@ -27,14 +27,16 @@ The list opens on **All** so unrelated agents remain visible alongside the curre
 
 | View | What it shows |
 | --- | --- |
-| Team | Direct subagents of the parent selected in the top-right menu |
+| Team | Descendants of the selected parent, with nested groups |
 | All | Running and waiting tasks, plus inactive tasks updated in the last five minutes |
 | Live | Running and waiting tasks |
 | Wait | Requests for input or approval |
 
-Select a branch or a row to inspect a task. Choose **View subagents** to explore its team, or **Back** to return to the overview. **Open** tries to bring the relevant thread, terminal, or app forward. A CLI child follows its native parent to the terminal. Codex CLI lookup requires a single matching process with the session log open. An exited process or an ambiguous match can prevent navigation. If macOS Accessibility access is available, Agent can also raise a matching window by title. Monitoring does not require that permission.
+In **All**, click a parent name to focus its tree. Use the arrows beside the tree to move between teams. The chevron beside a parent folds its descendants without hiding their waiting count. Live and Wait stay flat. An expired parent may remain as a dimmed label while its children are active. It does not count as a task.
 
-The diagram shows up to 26 subagents, prioritizing waiting and running tasks. Green means running, amber means waiting, a check mark means complete, and an outline means idle or unknown. The list shows the full team.
+Click a branch, a leaf row or the info button beside a parent to inspect it. Selecting a branch in All unfolds the path to the task. Choose **View subagents** to explore its team, or **Back** to return to the overview. **Open** tries to bring the relevant thread, terminal, or app forward. A CLI child follows its native parent to the terminal. Codex CLI lookup requires a single matching process with the session log open. An exited process or an ambiguous match can prevent navigation. If macOS Accessibility access is available, Agent can also raise a matching window by title. Monitoring does not require that permission.
+
+The diagram shows up to 26 direct subagents or two levels of a nested team in up to 12 columns. Click an intermediate parent name to explore deeper levels. Open **+N** to inspect additional tasks, including deeper descendants. Each node uses the same provider icon as its row. Green means running, amber means waiting, a check mark means complete, and an outline means idle or unknown. The list shows the full team.
 
 Right-click a task and choose **Edit name & goal** to override either field. Only edited fields become manual overrides. Manual goals take precedence over direct reports, followed by AI summaries. Choose **Use automatic summary** to clear both overrides. Right-click the menu bar icon to toggle summaries or quit.
 

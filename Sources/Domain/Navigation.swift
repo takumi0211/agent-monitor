@@ -31,6 +31,42 @@ struct Navigation {
     private(set) var pin: Session?
     private(set) var pinSeen: Date?
     private var serial = 0
+    private(set) var folded = Set<String>()
+
+    mutating func fold(_ uid: String) {
+        if !folded.insert(uid).inserted { folded.remove(uid) }
+        hover = nil
+        jump = nil
+    }
+
+    mutating func select(_ uid: String) {
+        chosen = uid
+        hover = nil
+        close()
+    }
+
+    mutating func cycle(_ offset: Int, rows: [Session]) {
+        let tree = TaskTree(rows)
+        let teams = tree.entries().filter { $0.depth == 0 && $0.count > 0 }
+        guard teams.count > 1, let current = lead(rows) else { return }
+        let top = tree.ancestors(current.uid).last ?? current.uid
+        let i = teams.firstIndex { $0.uid == top } ?? 0
+        let next = teams[(i + offset + teams.count) % teams.count].uid
+        select(next)
+        if activeScope(rows) == .all {
+            folded.remove(next)
+            serial += 1
+            jump = Jump(uid: next, serial: serial)
+        }
+    }
+
+    func entries(_ rows: [Session], context: Set<String>) -> [TaskTree.Entry] {
+        switch activeScope(rows) {
+        case .all: return TaskTree(rows, context: context).entries(folded: folded)
+        case .team: return TaskTree(rows, context: context).entries(under: lead(rows)?.uid, folded: folded)
+        case .live, .waiting: return filtered(rows).map { TaskTree.Entry(row: $0) }
+        }
+    }
 
     func leads(_ rows: [Session]) -> [Session] {
         let ids = Set(rows.compactMap(\.parent))
@@ -41,15 +77,13 @@ struct Navigation {
         if let known = leads.first(where: { $0.uid == chosen }) ?? leads.first(where: { $0.uid == adopted }) {
             return known
         }
-        let waiting = Set(rows.filter(\.attention).compactMap(\.parent))
-        let running = Set(rows.filter { $0.phase == .running }.compactMap(\.parent))
-        return leads.first { waiting.contains($0.uid) }
-            ?? leads.first { $0.phase == .running || running.contains($0.uid) }
-            ?? leads.first
+        let roots = TaskTree(rows).entries().filter { $0.depth == 0 && $0.count > 0 }
+        return roots.first { $0.waiting > 0 || $0.row.attention }?.row
+            ?? roots.first?.row
     }
     func members(_ rows: [Session]) -> [Session] {
         guard let lead = self.lead(rows) else { return [] }
-        return rows.filter { $0.parent == lead.uid }
+        return TaskTree(rows).entries(under: lead.uid).map(\.row)
     }
     // Team is meaningless without a parent, so it falls back to All.
     func activeScope(_ rows: [Session]) -> TaskScope {
@@ -95,7 +129,19 @@ struct Navigation {
     private mutating func inspect(_ row: Session, rows: [Session], seen: Date?) {
         pin = row
         pinSeen = seen
-        if activeScope(rows) == .team { chosen = lead(rows)?.uid }
+        if activeScope(rows) == .team {
+            chosen = lead(rows)?.uid
+        } else {
+            let tree = TaskTree(rows)
+            let path = tree.ancestors(row.uid)
+            if let current = lead(rows), current.uid == row.uid || path.contains(current.uid) {
+                chosen = current.uid
+            } else if let root = path.last {
+                chosen = root
+            } else if tree.children[row.uid] != nil {
+                chosen = row.uid
+            }
+        }
     }
     // A row is already under the pointer or keyboard focus, so activating it never scrolls.
     mutating func toggle(_ row: Session, rows: [Session], seen: Date?) {
@@ -110,11 +156,12 @@ struct Navigation {
         inspect(node, rows: rows, seen: seen)
         // An unlisted target would leave a request that fires whenever its row shows up.
         guard filtered(rows).contains(where: { $0.uid == node.uid }) else { return }
+        folded.subtract(TaskTree(rows).ancestors(node.uid))
         serial += 1
         jump = Jump(uid: node.uid, serial: serial)
     }
     mutating func revealBranch(_ node: Session, rows: [Session], seen: Date?) {
-        scope = lead(rows) == nil ? .all : .team
+        if scope != .all { scope = lead(rows) == nil ? .all : .team }
         reveal(node, rows: rows, seen: seen)
     }
     // Enter and exit can arrive out of order, so an exit only clears its own target.
@@ -124,6 +171,7 @@ struct Navigation {
     }
     // Keeps the pin at its last observed state, so a vanished task shows when it was last seen.
     mutating func refresh(_ rows: [Session], at date: Date?) {
+        folded.formIntersection(rows.map(\.uid))
         if let pin, let fresh = rows.first(where: { $0.uid == pin.uid }) {
             self.pin = fresh
             pinSeen = date

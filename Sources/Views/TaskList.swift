@@ -1,7 +1,10 @@
 import SwiftUI
 
 struct TaskList: View {
-    let rows: [Session]
+    let entries: [TaskTree.Entry]
+    let selected: String?
+    let fold: (String) -> Void
+    let select: (String) -> Void
     let open: (Session) -> Void
     let edit: (Session) -> Void
 
@@ -23,24 +26,66 @@ struct TaskList: View {
     }
 
     @ViewBuilder private var content: some View {
-        if rows.isEmpty { empty } else { list }
+        if entries.isEmpty { empty } else { list }
     }
 
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
-                    ForEach(rows, id: \.uid) { row in
+                    ForEach(entries, id: \.uid) { entry in
+                        let row = entry.row
                         // One view per element lets the lazy stack resolve offscreen targets.
                         VStack(spacing: 0) {
-                            TaskRow(row: row, hovered: hover == row.uid, open: open, edit: edit)
-                                .background(
-                                    Color.accentInk.opacity(pinned == row.uid ? 0.14 : hover == row.uid ? 0.09 : 0)
-                                )
-                                .onHover { track(row.uid, $0) }
-                                .onDisappear { track(row.uid, false) }
-                                .accessibilityAddTraits(pinned == row.uid ? .isSelected : [])
-                            if row.uid != rows.last?.uid { divider }
+                            HStack(spacing: 0) {
+                                if entry.depth > 0 || entry.count > 0 {
+                                    let inset = CGFloat(min(entry.depth, 3)) * 20 - 7
+                                    if entry.depth > 0 {
+                                        Path { path in
+                                            path.move(to: CGPoint(x: inset, y: 0))
+                                            path.addLine(to: CGPoint(x: inset, y: 22))
+                                            path.addQuadCurve(
+                                                to: CGPoint(x: inset + 6, y: 28), control: CGPoint(x: inset, y: 28))
+                                            path.addLine(to: CGPoint(x: inset + 10, y: 28))
+                                        }.stroke(Color.accentInk.opacity(0.32), lineWidth: 1)
+                                            .frame(width: inset + 8, height: 56)
+                                            .accessibilityHidden(true)
+                                    }
+                                    if entry.count > 0 {
+                                        Button {
+                                            fold(row.uid)
+                                        } label: {
+                                            Image(systemName: entry.folded ? "chevron.right" : "chevron.down")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .frame(width: 26, height: 40).contentShape(Rectangle())
+                                        }.buttonStyle(.plain).foregroundStyle(Color.accentInk)
+                                            .accessibilityLabel(entry.folded ? "Expand group" : "Collapse group")
+                                            .accessibilityValue("\(entry.count) tasks, \(entry.waiting) waiting")
+                                    }
+                                }
+                                TaskRow(
+                                    row: row, hovered: hover == row.uid, open: open, edit: edit,
+                                    nested: entry.depth > 0, context: entry.context,
+                                    select: entry.count > 0 ? { select(row.uid) } : nil,
+                                    count: entry.count, waiting: entry.waiting)
+                            }
+                            .frame(width: 340)
+                            .background(
+                                Color.accentInk.opacity(entry.count > 0 ? (selected == row.uid ? 0.11 : 0.045) : 0)
+                            )
+                            .overlay(alignment: .leading) {
+                                if selected == row.uid && entry.count > 0 {
+                                    Capsule().fill(Color.accentInk).frame(width: 2, height: 26)
+                                }
+                            }
+                            .background(
+                                Color.accentInk.opacity(pinned == row.uid ? 0.14 : hover == row.uid ? 0.09 : 0)
+                            )
+                            .onHover { track(row.uid, $0) }
+                            .onDisappear { track(row.uid, false) }
+                            .accessibilityHint(entry.depth > 0 ? "Subagent level \(entry.depth)" : "")
+                            .accessibilityAddTraits(pinned == row.uid ? .isSelected : [])
+                            if row.uid != entries.last?.uid { divider }
                         }.id(row.uid)
                     }
                 }

@@ -22,7 +22,7 @@ struct NavigationChecks {
             nav.show(scope)
             nav.track(child.uid, .branch, inside: true)
             nav.revealBranch(child, rows: rows, seen: base)
-            precondition(nav.scope == .team && nav.pin?.uid == child.uid)
+            precondition(nav.scope == (scope == .all ? .all : .team) && nav.pin?.uid == child.uid)
             precondition(nav.jump?.uid == child.uid && nav.hover == nil)
             precondition(nav.filtered(rows).contains { $0.uid == child.uid })
             // The late exit event from the removed diagram changes nothing.
@@ -166,10 +166,10 @@ struct NavigationChecks {
         }
         precondition(branch.jump?.uid == rows[4].uid)
 
-        // In other lists the inspected task says nothing about the team.
+        // A selection in All also updates the linked diagram.
         nav.show(.all)
         nav.toggle(rows[4], rows: partial, seen: base)
-        precondition(nav.lead(rows)?.id == "idle")
+        precondition(nav.lead(rows)?.id == "busy")
     }
 
     static func pinsAndLists() {
@@ -228,7 +228,45 @@ struct NavigationChecks {
         precondition(drafts[a.uid] == nil)
     }
 
+    static func hierarchy() {
+        let a = row("a")
+        let b = row("b")
+        let child = row("c", parent: "a")
+        let leaf = row("d", .approval, parent: "c")
+        let rows = [b, a, child, row("e", parent: "b"), leaf]
+        var nav = Navigation(initialScope: .all)
+        let tree = TaskTree(rows)
+        let all = tree.entries()
+        precondition(all.map { $0.row.id } == ["a", "c", "d", "b", "e"])
+        precondition(all[0].waiting == 1 && all[0].count == 2 && all[2].depth == 2)
+        precondition(nav.lead(rows)?.uid == a.uid)
+        nav.select(a.uid)
+        nav.fold(child.uid)
+        nav.fold(a.uid)
+        nav.refresh(rows, at: base)
+        precondition(nav.entries(rows, context: []).map { $0.row.id } == ["a", "b", "e"])
+        nav.revealBranch(leaf, rows: rows, seen: base)
+        precondition(nav.folded.isEmpty && nav.jump?.uid == leaf.uid && nav.scope == .all)
+        nav.cycle(1, rows: rows)
+        precondition(nav.lead(rows)?.uid == b.uid && nav.jump?.uid == b.uid && nav.pin == nil)
+        nav.cycle(-1, rows: rows)
+        precondition(nav.lead(rows)?.uid == a.uid)
+        nav.fold(a.uid)
+        nav.show(.waiting)
+        precondition(nav.entries(rows, context: []).map(\.uid) == [leaf.uid])
+        nav.show(.all)
+        nav.select(child.uid)
+        nav.revealBranch(leaf, rows: rows, seen: base)
+        nav.close()
+        precondition(nav.lead(rows)?.uid == child.uid)
+        let cycle = TaskTree([row("a", parent: "b"), row("b", parent: "a"), row("orphan", parent: "absent")])
+        precondition(cycle.entries().count == 3 && cycle.ancestors(a.uid).isEmpty)
+        let expired = TaskTree(rows, context: [child.uid]).entries()
+        precondition(expired[0].count == 1 && expired[1].context)
+    }
+
     static func run() {
+        hierarchy()
         branches()
         rowClicks()
         leadClicks()
