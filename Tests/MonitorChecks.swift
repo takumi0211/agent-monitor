@@ -70,7 +70,7 @@ enum MonitorChecks {
         precondition(clipped.map(\.duration) == [900, 30])
         var finished = parent
         finished.phase = .done
-        finished.updated = now.addingTimeInterval(-299)
+        finished.updated = now.addingTimeInterval(-599)
         finished.intervals = [DateInterval(start: now.addingTimeInterval(-7200), end: finished.updated)]
         let dashboard = Monitor(settings: settings)
         dashboard.apply(SessionSnapshot(date: now, rows: [finished], agyUnavailable: false))
@@ -113,7 +113,7 @@ enum MonitorChecks {
         precondition(LauncherCache(settings).links(at: now)[workers[0].uid] == threadID)
         restartedMonitor.apply(SessionSnapshot(date: now.addingTimeInterval(20), rows: [], agyUnavailable: false))
         precondition(LauncherCache(settings).links(at: now.addingTimeInterval(20)).count == 10)
-        precondition(LauncherCache(settings).links(at: now.addingTimeInterval(301)).isEmpty)
+        precondition(LauncherCache(settings).links(at: now.addingTimeInterval(601)).isEmpty)
         workers[0].parent = parent.uid
         let native = SessionSnapshot.reconcile([host, parent] + workers, at: now, links: [:], reports: absent)
         precondition(native.first { $0.uid == workers[0].uid }?.parent == parent.uid)

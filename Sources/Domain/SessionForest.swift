@@ -5,7 +5,13 @@ import Foundation
 struct SessionForest {
     var nodes = [Session]()
     var points = [String: CGPoint]()
-    let origin = CGPoint(x: 170, y: 13)
+    let origin: CGPoint
+
+    // Keep a wider inset for large marks. Dense rows reclaim horizontal space.
+    static func pitch(_ count: Int) -> CGFloat {
+        let span: CGFloat = count <= 6 ? 258 : count <= 9 ? 274 : 286
+        return min(94, span / CGFloat(max(1, count - 1)))
+    }
 
     init(tree: TaskTree, folded: Set<String>) {
         let entries = tree.entries(folded: folded)
@@ -13,6 +19,7 @@ struct SessionForest {
         var remaining = 12 - roots.count
         var branches = [String: [String]]()
         var level = roots.map(\.uid)
+        var depthCount = 0
         for _ in 0..<2 {
             var next = [String]()
             for id in level where !folded.contains(id) {
@@ -21,9 +28,13 @@ struct SessionForest {
                 branches[id] = children
                 next += children
             }
+            if !next.isEmpty { depthCount += 1 }
             level = next
         }
-        let pitch = min(80, 286 / CGFloat(max(1, 11 - remaining)))
+        let top: CGFloat = [62, 43, 30][depthCount]
+        let step: CGFloat = [82, 63, 50][depthCount]
+        origin = CGPoint(x: 170, y: top)
+        let pitch = Self.pitch(12 - remaining)
         var cursor = 170 - CGFloat(11 - remaining) * pitch / 2
         var positions = [String: CGPoint]()
         func position(_ id: String, depth: Int) -> CGFloat {
@@ -36,7 +47,7 @@ struct SessionForest {
                 let centers = children.map { position($0, depth: depth + 1) }
                 x = (centers[0] + centers[centers.count - 1]) / 2
             }
-            positions[id] = CGPoint(x: x, y: CGFloat(49 + depth * 36))
+            positions[id] = CGPoint(x: x, y: top + CGFloat(depth + 1) * step)
             return x
         }
         for root in roots { _ = position(root.uid, depth: 0) }

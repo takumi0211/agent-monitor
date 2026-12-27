@@ -6,7 +6,7 @@ struct ActivityChart: View {
     @State private var hovered: Provider?
 
     private let span = ActivityWindow.span
-    private let labelWidth: CGFloat = 76
+    private let labelWidth: CGFloat = 30
     private let totalWidth: CGFloat = 61
 
     var body: some View {
@@ -39,13 +39,17 @@ struct ActivityChart: View {
         let spans: [DateInterval] = merged(p)
         let total: TimeInterval = seconds(spans)
         let tint: Color =
-            p == .agy ? Color(red: 0.64, green: 0.76, blue: 0.83) : p == .claude ? Color.accentInk : Color.ink
+            switch p {
+            case .claude: Color(red: 1, green: 0.54, blue: 0.36)
+            case .codex: Color(red: 0.49, green: 0.57, blue: 1)
+            case .agy: Color(red: 0.26, green: 0.83, blue: 0.94)
+            }
         let summary: String =
             total > 0 ? "\(format(total)) active in the last 24 hours" : "No activity in the last 24 hours"
         return HStack(spacing: 0) {
-            Text(p.rawValue)
-                .font(.system(size: 11))
-                .foregroundStyle(total > 0 ? Color.ink : Color.muted)
+            ProviderMark(provider: p)
+                .frame(width: 18, height: 18)
+                .opacity(total > 0 ? 1 : 0.52)
                 .frame(width: labelWidth, alignment: .leading)
             Canvas { context, size in
                 draw(spans, tint: tint, context: context, size: size)
@@ -53,7 +57,7 @@ struct ActivityChart: View {
             .frame(height: 22)
             Text(total > 0 ? format(total) : "—")
                 .font(.system(size: 10)).monospacedDigit()
-                .foregroundStyle(Color.muted)
+                .foregroundStyle(total > 0 ? tint : Color.muted)
                 .frame(width: totalWidth, alignment: .trailing)
         }
         .frame(height: 24)

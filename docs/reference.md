@@ -14,7 +14,7 @@ An Antigravity CLI print job can start before its index entry exists. Agent chec
 
 **Output / min** estimates output tokens from running tasks over the last 60 seconds. The ≥ symbol indicates partial coverage. A dash means the count is unknown.
 
-Inactive tasks disappear from the list and tree after five minutes. This leaves the original logs untouched. **Activity** combines overlapping intervals per provider over the last 24 hours and can include waiting time. Antigravity estimates rely on step metadata. On restart, only intervals recoverable from available local logs are shown.
+Completed tasks leave the list and tree after ten minutes. Failed, idle and unknown tasks leave after five minutes. This leaves the original logs untouched. **Activity** combines overlapping intervals per provider over the last 24 hours and can include waiting time. Antigravity estimates rely on step metadata. On restart, only intervals recoverable from available local logs are shown.
 
 Large logs, delayed writes, missing approvals, format changes, and unexpected exits can affect accuracy. Independent sessions appear at the top level.
 
@@ -22,7 +22,7 @@ Large logs, delayed writes, missing approvals, format changes, and unexpected ex
 
 When Codex starts Claude Code or Antigravity CLI with `-p` or `--print`, Agent checks the live process for an inherited `CODEX_THREAD_ID`. It accepts a UUID only when it matches a local Codex thread. Agent checks the exact environment key without decoding unrelated values. It never matches by timing, folder or model name.
 
-Agent keeps the child and parent IDs in local preferences across restarts. Links survive missing scans and expire five minutes after the last live observation. Jobs that finish between scans, processes that strip the ID, and jobs completed before Agent first observes them may appear separately. Use [a local report](#link-two-existing-sessions) for persistent links or to correct the grouping.
+Agent keeps the child and parent IDs in local preferences across restarts. Links survive missing scans and expire ten minutes after the last live observation. Jobs that finish between scans, processes that strip the ID, and jobs completed before Agent first observes them may appear separately. Use [a local report](#link-two-existing-sessions) for persistent links or to correct the grouping.
 
 ## Optional Luna summaries
 

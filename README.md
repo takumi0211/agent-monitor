@@ -30,7 +30,7 @@ The menu bar normally counts running tasks. **!** switches the count to tasks wa
 
 1. Choose **Wait** and click a task to see its goal, current tool and waiting reason when available.
 2. Choose **Open** to [locate the thread or terminal](docs/reference.md#opening-a-task). Review the request in the original app.
-3. Return to **All** for the overview. Finished tasks leave the list after five minutes. **Activity** keeps a rolling 24-hour view.
+3. Return to **All** for the overview. Finished tasks leave the list after ten minutes. **Activity** keeps a rolling 24-hour view.
 
 <details>
 <summary>See a sample approval request</summary>
@@ -42,7 +42,7 @@ The menu bar normally counts running tasks. **!** switches the count to tasks wa
 | View | What it shows |
 | --- | --- |
 | Team | Descendants of the selected parent, with nested groups |
-| All | Running and waiting tasks, plus inactive tasks updated in the last five minutes |
+| All | Running and waiting tasks, plus completed tasks from the last ten minutes and other inactive tasks from the last five minutes |
 | Live | Running and waiting tasks |
 | Wait | Requests for input or approval |
 

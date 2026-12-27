@@ -29,7 +29,7 @@ struct LauncherCache {
                 continue
             }
             // Restored rows never renew their own timeout.
-            let expires = min(row.updated, now).addingTimeInterval(300)
+            let expires = min(row.updated, now).addingTimeInterval(SessionSnapshot.doneRetention)
             if row.pid == nil {
                 if expires <= now { next[row.uid] = nil }
                 continue
@@ -37,8 +37,10 @@ struct LauncherCache {
             guard row.nativeParent == nil,
                 row.parent?.lowercased() == (Provider.codex.rawValue + thread).lowercased()
             else { continue }
-            let deadline = now.addingTimeInterval(300)
-            if let link = next[row.uid], link.thread == thread, link.expires.timeIntervalSince(now) > 270 {
+            let deadline = now.addingTimeInterval(SessionSnapshot.doneRetention)
+            if let link = next[row.uid], link.thread == thread,
+                link.expires.timeIntervalSince(now) > SessionSnapshot.doneRetention - 30
+            {
                 continue
             }
             next[row.uid] = Link(thread: thread, expires: deadline)

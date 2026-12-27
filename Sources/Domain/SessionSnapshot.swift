@@ -2,6 +2,7 @@ import Foundation
 
 /// A single polling cycle. Keep provider I/O and reconciliation off the UI thread.
 struct SessionSnapshot {
+    static let doneRetention: TimeInterval = 600
     let date: Date
     let rows: [Session]
     let agyUnavailable: Bool
@@ -11,7 +12,8 @@ struct SessionSnapshot {
         rows.filter { row in
             switch row.phase {
             case .running, .waiting, .approval: return true
-            case .done, .failed, .idle, .unknown: return date.timeIntervalSince(row.updated) < 300
+            case .done: return date.timeIntervalSince(row.updated) < Self.doneRetention
+            case .failed, .idle, .unknown: return date.timeIntervalSince(row.updated) < 300
             }
         }
     }
