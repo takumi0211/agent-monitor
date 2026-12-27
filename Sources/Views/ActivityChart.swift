@@ -38,8 +38,10 @@ struct ActivityChart: View {
     private func lane(_ p: Provider) -> some View {
         let spans: [DateInterval] = merged(p)
         let total: TimeInterval = seconds(spans)
-        let tint: Color = p == .agy ? Color(red:0.64,green:0.76,blue:0.83) : p == .claude ? Color.accentInk : Color.ink
-        let summary: String = total > 0 ? "\(format(total)) active in the last hour" : "No activity in the last hour"
+        let tint: Color =
+            p == .agy ? Color(red: 0.64, green: 0.76, blue: 0.83) : p == .claude ? Color.accentInk : Color.ink
+        let summary: String =
+            total > 0 ? "\(format(total)) active in the last hour" : "No activity in the last hour"
         return HStack(spacing: 0) {
             Text(p.rawValue)
                 .font(.system(size: 11))

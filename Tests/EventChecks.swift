@@ -6,18 +6,22 @@ struct EventChecks {
     typealias Row = [String: Any]
 
     static let now = Date()
-    static let root = FileManager.default.temporaryDirectory.appendingPathComponent("EventChecks-" + UUID().uuidString)
+    static let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "EventChecks-" + UUID().uuidString)
     static var failures = 0
 
     static func expect<T: Equatable>(_ name: String, _ got: T?, _ want: T?) {
         let ok = got == want
         if !ok { failures += 1 }
-        print(ok ? "  ok  " : "  FAIL", name, ok ? "" : "got \(String(describing: got)), want \(String(describing: want))")
+        print(
+            ok ? "  ok  " : "  FAIL", name,
+            ok ? "" : "got \(String(describing: got)), want \(String(describing: want))")
     }
 
     static func near(_ range: DateInterval?, _ from: Double, _ to: Double) -> Bool {
         guard let range else { return false }
-        return abs(now.timeIntervalSince(range.start) - from) < 0.1 && abs(now.timeIntervalSince(range.end) - to) < 0.1
+        return abs(now.timeIntervalSince(range.start) - from) < 0.1
+            && abs(now.timeIntervalSince(range.end) - to) < 0.1
     }
 
     static func iso(_ ago: Double) -> String {
@@ -27,7 +31,8 @@ struct EventChecks {
     }
 
     static func write(_ rows: [Row], _ url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try encode(rows).write(to: url)
     }
 
@@ -53,27 +58,39 @@ struct EventChecks {
         ["type": "user", "timestamp": iso(ago), "message": ["content": [["type": "text", "text": text]]]]
     }
     static func use(_ ago: Double, _ id: String, _ name: String = "Bash") -> Row {
-        ["type": "assistant", "timestamp": iso(ago),
-         "message": ["id": "m" + id, "stop_reason": "tool_use",
-                     "content": [["type": "tool_use", "id": id, "name": name]]] as Row]
+        [
+            "type": "assistant", "timestamp": iso(ago),
+            "message": [
+                "id": "m" + id, "stop_reason": "tool_use",
+                "content": [["type": "tool_use", "id": id, "name": name]],
+            ] as Row,
+        ]
     }
     static func result(_ ago: Double, _ id: String) -> Row {
-        ["type": "user", "timestamp": iso(ago), "message": ["content": [["type": "tool_result", "tool_use_id": id]]]]
+        [
+            "type": "user", "timestamp": iso(ago),
+            "message": ["content": [["type": "tool_result", "tool_use_id": id]]],
+        ]
     }
     static func reply(_ ago: Double) -> Row {
-        ["type": "assistant", "timestamp": iso(ago),
-         "message": ["id": "end", "stop_reason": "end_turn", "content": [["type": "text", "text": "ok"]]] as Row]
+        [
+            "type": "assistant", "timestamp": iso(ago),
+            "message": ["id": "end", "stop_reason": "end_turn", "content": [["type": "text", "text": "ok"]]] as Row,
+        ]
     }
 
     // status nil means the parent process is gone. `began` is the age of the parent process.
-    static func claude(status: String?, parent: [Row], child: [Row]? = nil, finished: Bool? = nil, began: Double = 3600) throws -> (parent: Session?, child: Session?) {
+    static func claude(
+        status: String?, parent: [Row], child: [Row]? = nil, finished: Bool? = nil, began: Double = 3600
+    ) throws -> (parent: Session?, child: Session?) {
         let base = root.appendingPathComponent(UUID().uuidString)
         let project = base.appendingPathComponent("projects/demo")
         try write(parent, project.appendingPathComponent("P.jsonl"))
         if let status {
             let stamp = now.timeIntervalSince1970 * 1000
-            try write([["sessionId": "P", "pid": Int(getpid()), "status": status, "statusUpdatedAt": stamp]],
-                      base.appendingPathComponent("sessions/P.json"))
+            try write(
+                [["sessionId": "P", "pid": Int(getpid()), "status": status, "statusUpdatedAt": stamp]],
+                base.appendingPathComponent("sessions/P.json"))
         }
         if let child {
             let directory = project.appendingPathComponent("P/subagents")
@@ -89,7 +106,9 @@ struct EventChecks {
     static func claudeChildren() throws {
         print("Claude children")
         let turn = [user(900, "Go"), reply(800)]
-        for (status, phase) in [("idle", Phase.done), ("waiting", .waiting), ("approval", .approval), ("busy", .running)] as [(String, Phase)] {
+        for (status, phase) in [
+            ("idle", Phase.done), ("waiting", .waiting), ("approval", .approval), ("busy", .running),
+        ] as [(String, Phase)] {
             for ago in [10.0, 120, 590] {
                 let pair = try claude(status: status, parent: turn, child: [user(800, "Work"), use(ago, "t")])
                 expect("parent \(status)", pair.parent?.phase, phase)
@@ -103,19 +122,26 @@ struct EventChecks {
         }
         expect("open tool 610s", try child("idle", [user(800, "Work"), use(610, "t")]), .unknown)
         expect("no open tool 60s", try child("idle", [user(800, "Work"), use(70, "t"), result(60, "t")]), .running)
-        expect("no open tool 120s", try child("idle", [user(800, "Work"), use(130, "t"), result(120, "t")]), .unknown)
-        expect("result after a long tool", try child("idle", [user(800, "Work"), use(500, "t"), result(5, "t")]), .running)
+        expect(
+            "no open tool 120s", try child("idle", [user(800, "Work"), use(130, "t"), result(120, "t")]), .unknown)
+        expect(
+            "result after a long tool", try child("idle", [user(800, "Work"), use(500, "t"), result(5, "t")]),
+            .running)
         expect("parent process gone", try child(nil, [user(800, "Work"), use(10, "t")]), .unknown)
         for flag in [nil, false, true] as [Bool?] {
             let name = flag.map { "\($0)" } ?? "missing"
             for ago in [5.0, 300] {
-                expect("ended \(Int(ago))s, finished \(name)", try child("busy", [user(800, "Work"), reply(ago)], flag), .done)
+                expect(
+                    "ended \(Int(ago))s, finished \(name)",
+                    try child("busy", [user(800, "Work"), reply(ago)], flag), .done)
             }
         }
         expect("ended, parent gone", try child(nil, [user(800, "Work"), reply(300)]), .done)
         expect("resumed after end", try child("idle", [user(800, "Work"), reply(300), user(20, "More")]), .running)
         expect("finished without a reply", try child("busy", [user(800, "Work"), use(10, "t")], true), .idle)
-        expect("child interrupted", try child("busy", [user(800, "Work"), use(20, "t"), user(10, "[Request interrupted by user]")]), .idle)
+        expect(
+            "child interrupted",
+            try child("busy", [user(800, "Work"), use(20, "t"), user(10, "[Request interrupted by user]")]), .idle)
     }
 
     static func claudeResumed() throws {
@@ -131,7 +157,9 @@ struct EventChecks {
         expect("no live interval", stale?.intervals.count, 0)
         expect("no open tool, old process", try child(open + [result(50, "t")], began: 30)?.phase, .unknown)
         expect("same process", try child(open, began: 70)?.phase, .running)
-        expect("child active after resume", try child(open + [user(20, "More"), use(10, "u")], began: 30)?.phase, .running)
+        expect(
+            "child active after resume", try child(open + [user(20, "More"), use(10, "u")], began: 30)?.phase,
+            .running)
         expect("ended before resume", try child([user(800, "Work"), reply(60)], began: 30)?.phase, .done)
 
         // A call the old process left open neither extends the grace period nor names the tool.
@@ -144,7 +172,9 @@ struct EventChecks {
         expect("  tool", open2?.tool, "Young")
 
         let question = [user(800, "Go"), use(200, "q", "AskUserQuestion")]
-        for (began, phase, tool) in [(3600, .waiting, "AskUserQuestion"), (150, .running, nil)] as [(Double, Phase, String?)] {
+        for (began, phase, tool) in [(3600, .waiting, "AskUserQuestion"), (150, .running, nil)]
+            as [(Double, Phase, String?)]
+        {
             let parent = try claude(status: "busy", parent: question, began: began).parent
             expect("parent question, process age \(Int(began))s", parent?.phase, phase)
             expect("  tool", parent?.tool, tool)
@@ -157,7 +187,9 @@ struct EventChecks {
         let project = base.appendingPathComponent("projects/demo")
         let log = project.appendingPathComponent("P/subagents/agent-a.jsonl")
         try write([user(900, "Go"), reply(800)], project.appendingPathComponent("P.jsonl"))
-        try write([["sessionId": "P", "pid": Int(getpid()), "status": "busy"]], base.appendingPathComponent("sessions/P.json"))
+        try write(
+            [["sessionId": "P", "pid": Int(getpid()), "status": "busy"]],
+            base.appendingPathComponent("sessions/P.json"))
         try write([["description": "Child"]], project.appendingPathComponent("P/subagents/agent-a.meta.json"))
         let reader = ClaudeReader(root: base, processStart: now.addingTimeInterval(-3600))
         // Replace the content without changing size, date or inode: only a reparse can notice.
@@ -170,7 +202,9 @@ struct EventChecks {
                 try file.write(contentsOf: Data(contentsOf: copy))
                 try file.close()
                 try FileManager.default.removeItem(at: copy)
-            } else { try write(rows, log) }
+            } else {
+                try write(rows, log)
+            }
             let date = Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.down) + modified)
             try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: log.path)
         }
@@ -204,16 +238,22 @@ struct EventChecks {
             expect("two intervals", next?.intervals.count, 2)
             expect("second interval", near(next?.intervals.last, 200, 100), true)
         }
-        let late = try claude(status: nil, parent: [user(600, "Fix it"), reply(400), user(300, "[Request interrupted by user]")]).parent
+        let late = try claude(
+            status: nil, parent: [user(600, "Fix it"), reply(400), user(300, "[Request interrupted by user]")]
+        ).parent
         expect("after the turn ended", late?.phase, .done)
         expect("interval not extended", near(late?.intervals.last, 600, 400), true)
-        let quoted = try claude(status: nil, parent: [user(600, "[Request interrupted by user] means what?"), reply(400)]).parent
+        let quoted = try claude(
+            status: nil, parent: [user(600, "[Request interrupted by user] means what?"), reply(400)]
+        ).parent
         expect("quoted marker is a request", quoted?.request, "[Request interrupted by user] means what?")
     }
 
     // MARK: Codex
 
-    static func event(_ ago: Double, _ kind: String, _ call: String? = nil, turn: String? = nil, extra: Row = [:]) -> Row {
+    static func event(_ ago: Double, _ kind: String, _ call: String? = nil, turn: String? = nil, extra: Row = [:])
+        -> Row
+    {
         var payload = extra
         payload["type"] = kind
         if let call { payload["call_id"] = call }
@@ -221,19 +261,29 @@ struct EventChecks {
         return ["type": "event_msg", "timestamp": iso(ago), "payload": payload]
     }
     static func call(_ ago: Double, _ id: String, _ name: String = "shell") -> Row {
-        ["type": "response_item", "timestamp": iso(ago), "payload": ["type": "function_call", "call_id": id, "name": name]]
+        [
+            "type": "response_item", "timestamp": iso(ago),
+            "payload": ["type": "function_call", "call_id": id, "name": name],
+        ]
     }
     static func output(_ ago: Double, _ id: String) -> Row {
-        ["type": "response_item", "timestamp": iso(ago), "payload": ["type": "function_call_output", "call_id": id]]
+        [
+            "type": "response_item", "timestamp": iso(ago),
+            "payload": ["type": "function_call_output", "call_id": id],
+        ]
     }
 
     // `quiet` is the age of the last write to both the log and the database, `created` that of the thread.
-    static func codex(_ rows: [Row], quiet: Double = 1, created: Double = 1, agent: String = "''", source: String = "cli") throws -> Session? {
+    static func codex(
+        _ rows: [Row], quiet: Double = 1, created: Double = 1, agent: String = "''", source: String = "cli"
+    ) throws -> Session? {
         let home = try codexHome(rows, quiet: quiet, created: created, agent: agent, source: source)
         return readCodex(now: now, base: home.base).first
     }
 
-    static func codexHome(_ rows: [Row], quiet: Double = 1, created: Double = 1, agent: String = "''", source: String = "cli") throws -> (base: URL, log: URL) {
+    static func codexHome(
+        _ rows: [Row], quiet: Double = 1, created: Double = 1, agent: String = "''", source: String = "cli"
+    ) throws -> (base: URL, log: URL) {
         let base = root.appendingPathComponent(UUID().uuidString)
         let file = base.appendingPathComponent("sessions/rollout.jsonl")
         try write(rows, file)
@@ -242,9 +292,13 @@ struct EventChecks {
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
         let stamp = written.timeIntervalSince1970
-        for sql in ["CREATE TABLE threads(id,rollout_path,name,title,cwd,updated_at,created_at,agent_path,source,archived)",
-                    "INSERT INTO threads VALUES('C','\(file.path)','','Demo','/tmp/demo',\(stamp),\(now.timeIntervalSince1970 - created),\(agent),'\(source)',0)"] {
-            if db == nil { precondition(sqlite3_open(base.appendingPathComponent("state_5.sqlite").path, &db) == SQLITE_OK) }
+        for sql in [
+            "CREATE TABLE threads(id,rollout_path,name,title,cwd,updated_at,created_at,agent_path,source,archived)",
+            "INSERT INTO threads VALUES('C','\(file.path)','','Demo','/tmp/demo',\(stamp),\(now.timeIntervalSince1970 - created),\(agent),'\(source)',0)",
+        ] {
+            if db == nil {
+                precondition(sqlite3_open(base.appendingPathComponent("state_5.sqlite").path, &db) == SQLITE_OK)
+            }
             precondition(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
         }
         return (base, file)
@@ -258,16 +312,25 @@ struct EventChecks {
 
         expect("anonymous", try phase([ask]), .approval)
         expect("unrelated end", try phase([ask, event(70, "exec_command_end", "x")]), .approval)
-        expect("unrelated begin and end", try phase([ask, event(70, "exec_command_begin", "x"), event(60, "exec_command_end", "x")]), .approval)
+        expect(
+            "unrelated begin and end",
+            try phase([ask, event(70, "exec_command_begin", "x"), event(60, "exec_command_end", "x")]), .approval)
         expect("end without ID", try phase([ask, event(70, "exec_command_end")]), .approval)
-        let running = [call(95, "x"), event(90, "exec_command_begin", "x"), ask, event(70, "exec_command_end", "x"), output(60, "x")]
+        let running = [
+            call(95, "x"), event(90, "exec_command_begin", "x"), ask, event(70, "exec_command_end", "x"),
+            output(60, "x"),
+        ]
         expect("already executing call ends", try phase(running), .approval)
 
         let parallel = [call(95, "a"), call(94, "b"), ask, output(70, "b")]
         expect("one of two candidates ends", try phase(parallel), .approval)
         expect("both candidates end", try phase(parallel + [output(60, "a")]), .running)
-        expect("only candidate begins", try phase([call(95, "a"), ask, event(70, "exec_command_begin", "a")]), .running)
-        expect("two requests, one call left", try phase([call(95, "a"), ask, call(78, "b"), ask, output(70, "a")]), .approval)
+        expect(
+            "only candidate begins", try phase([call(95, "a"), ask, event(70, "exec_command_begin", "a")]), .running
+        )
+        expect(
+            "two requests, one call left", try phase([call(95, "a"), ask, call(78, "b"), ask, output(70, "a")]),
+            .approval)
         expect("anonymous input", try phase([event(80, "request_user_input"), output(70, "x")]), .waiting)
 
         let known = [call(95, "a"), event(80, "exec_approval_request", "a"), event(70, "exec_command_end", "b")]
@@ -275,7 +338,9 @@ struct EventChecks {
         expect("known ID begins", try phase(known + [event(60, "exec_command_begin", "a")]), .running)
         expect("known resolved, anonymous left", try phase([ask] + known + [output(60, "a")]), .approval)
 
-        for (kind, want) in [("task_complete", Phase.done), ("turn_aborted", .idle), ("task_failed", .failed)] as [(String, Phase)] {
+        for (kind, want) in [("task_complete", Phase.done), ("turn_aborted", .idle), ("task_failed", .failed)]
+            as [(String, Phase)]
+        {
             expect(kind, try phase([ask, event(60, kind)]), want)
         }
         expect("next turn", try phase([ask, event(60, "task_complete"), event(50, "task_started")]), .running)
@@ -298,20 +363,26 @@ struct EventChecks {
         try check("known ID resolved", calls + [askB, output(70, "b")], .running, "alpha")
         try check("known ID without a call", calls + [event(80, "exec_approval_request", "z")], .approval, nil)
         try check("two approvals", calls + [askB, event(79, "exec_approval_request", "a")], .approval, nil)
-        try check("approval outranks input", calls + [event(81, "request_user_input", "a"), askB], .approval, "beta")
+        try check(
+            "approval outranks input", calls + [event(81, "request_user_input", "a"), askB], .approval, "beta")
         try check("input call", calls + [call(80, "c", "request_user_input")], .waiting, "request_user_input")
         try check("anonymous, two candidates", calls + [ask], .approval, nil)
         try check("anonymous, one candidate left", calls + [ask, output(70, "a")], .approval, "beta")
-        try check("anonymous, other call executing", calls + [event(90, "exec_command_begin", "a"), ask], .approval, "beta")
+        try check(
+            "anonymous, other call executing", calls + [event(90, "exec_command_begin", "a"), ask], .approval,
+            "beta")
         try check("anonymous, no candidate", [ask, call(70, "a", "alpha")], .approval, nil)
         try check("anonymous, same tool twice", [call(95, "a"), call(94, "b"), ask], .approval, "shell")
         try check("no request", calls, .running, "alpha")
-        try check("input call cannot own approval",
-                  [call(95, "a", "alpha"), call(90, "c", "request_user_input"), ask, output(70, "a")],
-                  .waiting, "request_user_input")
+        try check(
+            "input call cannot own approval",
+            [call(95, "a", "alpha"), call(90, "c", "request_user_input"), ask, output(70, "a")],
+            .waiting, "request_user_input")
 
         // A run that failed in the sandbox can ask again under the same call.
-        let retried = [call(95, "a", "alpha"), event(90, "exec_command_begin", "a"), event(85, "exec_command_end", "a"), ask]
+        let retried = [
+            call(95, "a", "alpha"), event(90, "exec_command_begin", "a"), event(85, "exec_command_end", "a"), ask,
+        ]
         try check("retry after a failed run", retried, .approval, "alpha")
         try check("retry begins", retried + [event(70, "exec_command_begin", "a")], .running, "alpha")
         try check("retry beside a parallel call", retried + [call(75, "b", "beta")], .approval, "alpha")
@@ -319,7 +390,9 @@ struct EventChecks {
 
     static func codexTurns() throws {
         print("Codex turn IDs")
-        let turns = [event(100, "task_started", turn: "old"), event(90, "task_started", turn: "new"), call(85, "a", "alpha")]
+        let turns = [
+            event(100, "task_started", turn: "old"), event(90, "task_started", turn: "new"), call(85, "a", "alpha"),
+        ]
         func phase(_ rows: [Row]) throws -> Phase? { try codex(turns + rows)?.phase }
         for kind in ["exec_approval_request", "request_user_input", "task_complete"] {
             expect("late \(kind)", try phase([event(80, kind, turn: "old")]), .running)
@@ -337,7 +410,10 @@ struct EventChecks {
         print("Codex long log")
         let filler: Row = ["type": "filler", "text": String(repeating: "x", count: 100_000)]
         for turn in ["mine", ""] {
-            let rows = [event(100, "task_started", turn: turn)] + Array(repeating: filler, count: 130) + [call(50, "a", "alpha")]
+            let rows =
+                [event(100, "task_started", turn: turn)] + Array(repeating: filler, count: 130) + [
+                    call(50, "a", "alpha")
+                ]
             let home = try codexHome(rows)
             let reader = CodexReader(root: home.base)
             func scan() -> Session? { reader.scan(now: now).first }
@@ -361,8 +437,10 @@ struct EventChecks {
         let old: Row = ["started_at": now.timeIntervalSince1970 - 500]
         let usage: Row = ["info": ["last_token_usage": ["output_tokens": 50]] as Row]
         // The parent's history is replayed with new envelope timestamps.
-        let replay = [event(99, "task_started", extra: old), call(99, "p"),
-                      event(99, "exec_approval_request", "p"), event(50, "token_count", extra: usage)]
+        let replay = [
+            event(99, "task_started", extra: old), call(99, "p"),
+            event(99, "exec_approval_request", "p"), event(50, "token_count", extra: usage),
+        ]
         for agent in ["NULL", "''"] {
             let row = try codex(replay, created: 100, agent: agent, source: source)
             expect("parent", row?.parent, Provider.codex.rawValue + "PARENT")
@@ -384,7 +462,8 @@ struct EventChecks {
         let none = try codex([start, call(670, "a"), output(660, "a")], quiet: 660)
         expect("no open call 11 min", none?.phase, .unknown)
         expect("no live interval", none?.intervals.count, 0)
-        expect("no open call 9 min", try codex([start, call(550, "a"), output(540, "a")], quiet: 540)?.phase, .running)
+        expect(
+            "no open call 9 min", try codex([start, call(550, "a"), output(540, "a")], quiet: 540)?.phase, .running)
         expect("open call 59 min", try codex([start, call(3540, "a")], quiet: 3540)?.phase, .running)
         expect("open call 61 min", try codex([start, call(3660, "a")], quiet: 3660)?.phase, .unknown)
     }

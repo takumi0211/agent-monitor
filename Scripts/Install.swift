@@ -10,8 +10,9 @@ let destination = args[2]
 var info = stat()
 if lstat(destination, &info) == 0 {
     guard info.st_mode & S_IFMT == S_IFDIR,
-          let bundle = Bundle(path: destination),
-          bundle.bundleIdentifier == "local.ledger.agent" else {
+        let bundle = Bundle(path: destination),
+        bundle.bundleIdentifier == "local.ledger.agent"
+    else {
         fputs("Refusing to replace a directory or link that is not Agent.app.\n", stderr)
         exit(1)
     }

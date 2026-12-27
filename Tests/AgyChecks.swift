@@ -6,7 +6,8 @@ final class Fixture {
     let db: OpaquePointer
 
     init(_ url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         var handle: OpaquePointer?
         precondition(sqlite3_open(url.path, &handle) == SQLITE_OK)
         db = handle!
@@ -20,7 +21,9 @@ final class Fixture {
 
     static func index(_ root: URL, _ folder: String) throws -> Fixture {
         let store = try Fixture(root.appendingPathComponent(folder + "/conversation_summaries.db"))
-        store.sql("CREATE TABLE conversation_summaries(conversation_id,title,status,last_user_input_time,last_modified_time,killed,workspace_uris,source,has_waiting_steps,parent_conversation_id,step_count)")
+        store.sql(
+            "CREATE TABLE conversation_summaries(conversation_id,title,status,last_user_input_time,last_modified_time,killed,workspace_uris,source,has_waiting_steps,parent_conversation_id,step_count)"
+        )
         return store
     }
 
@@ -32,7 +35,9 @@ final class Fixture {
 
     func add(_ id: String, _ time: Date, status: String = "RUNNING", source: String = "", waiting: Int = 0) {
         let t = Int(time.timeIntervalSince1970)
-        sql("INSERT INTO conversation_summaries VALUES ('\(id)','Task','CASCADE_RUN_STATUS_\(status)',datetime(\(t),'unixepoch'),datetime(\(t),'unixepoch'),0,'[]','\(source)',\(waiting),'',1)")
+        sql(
+            "INSERT INTO conversation_summaries VALUES ('\(id)','Task','CASCADE_RUN_STATUS_\(status)',datetime(\(t),'unixepoch'),datetime(\(t),'unixepoch'),0,'[]','\(source)',\(waiting),'',1)"
+        )
     }
 
     func step(_ idx: Int, _ metadata: String, kind: Int = 1, status: Int = 1) {
@@ -56,38 +61,48 @@ struct AgyChecks {
         try indexFailure(top.appendingPathComponent("index"), now)
         try stepFailure(top.appendingPathComponent("steps"), now)
 
-
     }
 
     static func wal(_ root: URL, _ now: Date) throws {
-        let parent = UUID().uuidString, child = UUID().uuidString
+        let parent = UUID().uuidString
+        let child = UUID().uuidString
         var handles = [OpaquePointer]()
         defer { for h in handles { sqlite3_close(h) } }
-        for path in ["antigravity","antigravity-cli"] {
+        for path in ["antigravity", "antigravity-cli"] {
             let dir = root.appendingPathComponent(path)
-            try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             var db: OpaquePointer?
-            precondition(sqlite3_open(dir.appendingPathComponent("conversation_summaries.db").path,&db) == SQLITE_OK)
+            precondition(
+                sqlite3_open(dir.appendingPathComponent("conversation_summaries.db").path, &db) == SQLITE_OK)
             handles.append(db!)
-            func sql(_ statement:String) { precondition(sqlite3_exec(db,statement,nil,nil,nil)==SQLITE_OK) }
+            func sql(_ statement: String) { precondition(sqlite3_exec(db, statement, nil, nil, nil) == SQLITE_OK) }
             sql("PRAGMA journal_mode=WAL")
-            sql("CREATE TABLE conversation_summaries(conversation_id,title,status,last_user_input_time,last_modified_time,killed,workspace_uris,source,has_waiting_steps,parent_conversation_id,step_count)")
-            let time = Int(now.timeIntervalSince1970)-2
-            sql("INSERT INTO conversation_summaries VALUES ('\(child)','CLI','CASCADE_RUN_STATUS_RUNNING',datetime(\(time),'unixepoch'),datetime(\(time),'unixepoch'),0,'[]','CORTEX_TRAJECTORY_SOURCE_CLI',1,'\(parent)',1)")
+            sql(
+                "CREATE TABLE conversation_summaries(conversation_id,title,status,last_user_input_time,last_modified_time,killed,workspace_uris,source,has_waiting_steps,parent_conversation_id,step_count)"
+            )
+            let time = Int(now.timeIntervalSince1970) - 2
+            sql(
+                "INSERT INTO conversation_summaries VALUES ('\(child)','CLI','CASCADE_RUN_STATUS_RUNNING',datetime(\(time),'unixepoch'),datetime(\(time),'unixepoch'),0,'[]','CORTEX_TRAJECTORY_SOURCE_CLI',1,'\(parent)',1)"
+            )
             if path == "antigravity" {
-                sql("INSERT INTO conversation_summaries VALUES ('\(parent)','Desktop','CASCADE_RUN_STATUS_RUNNING',datetime(\(time),'unixepoch'),datetime(\(time),'unixepoch'),0,'[]','',0,'',1)")
+                sql(
+                    "INSERT INTO conversation_summaries VALUES ('\(parent)','Desktop','CASCADE_RUN_STATUS_RUNNING',datetime(\(time),'unixepoch'),datetime(\(time),'unixepoch'),0,'[]','',0,'',1)"
+                )
             }
         }
-        let rows = readAgy(now:now,base:root)
+        let rows = readAgy(now: now, base: root)
         precondition(rows.count == 2)
         precondition(rows.contains { !$0.cli && $0.phase == .running })
-        precondition(rows.contains { $0.cli && $0.phase == .waiting && $0.parent == Provider.agy.rawValue + parent })
+        precondition(
+            rows.contains { $0.cli && $0.phase == .waiting && $0.parent == Provider.agy.rawValue + parent })
         print("WAL / parent / mirrored rows / running / waiting OK")
     }
 
     static func phases(_ root: URL, _ now: Date) throws {
         let store = try Fixture.index(root, "antigravity")
-        let long = UUID().uuidString, old = UUID().uuidString, quiet = UUID().uuidString
+        let long = UUID().uuidString
+        let old = UUID().uuidString
+        let quiet = UUID().uuidString
         store.add(long, now.addingTimeInterval(-61 * 60), waiting: 1)
         store.add(old, now.addingTimeInterval(-25 * 3600), waiting: 1)
         store.add(quiet, now.addingTimeInterval(-301))
@@ -102,8 +117,12 @@ struct AgyChecks {
     /// Step metadata as a blob literal: 1.1 is the timestamp, 9.10 is the output count.
     static func blob(_ time: Date, _ tokens: Int) -> String {
         func varint(_ value: Int) -> [UInt8] {
-            var n = value, out = [UInt8]()
-            while n > 127 { out.append(UInt8(n & 127) | 128); n >>= 7 }
+            var n = value
+            var out = [UInt8]()
+            while n > 127 {
+                out.append(UInt8(n & 127) | 128)
+                n >>= 7
+            }
             return out + [UInt8(n)]
         }
         var stamp: [UInt8] = [0x08]
@@ -135,22 +154,31 @@ struct AgyChecks {
         let rows = readAgy(now: now, base: root)
         precondition(rows.count == 1)
         precondition(rows[0].tokens == 50)
-        precondition(rows[0].intervals == [
-            DateInterval(start: now.addingTimeInterval(-10), end: now),
-            DateInterval(start: now.addingTimeInterval(-20), end: now.addingTimeInterval(-10))
-        ])
+        precondition(
+            rows[0].intervals == [
+                DateInterval(start: now.addingTimeInterval(-10), end: now),
+                DateInterval(start: now.addingTimeInterval(-20), end: now.addingTimeInterval(-10)),
+            ])
         print("NULL / empty / oversized metadata OK")
     }
 
     static func deduplication(_ root: URL, _ now: Date) throws {
-        let desktop = try Fixture.index(root, "antigravity"), cli = try Fixture.index(root, "antigravity-cli")
-        let newerDesktop = UUID().uuidString, newerCLI = UUID().uuidString, tie = UUID().uuidString
-        let mirrored = UUID().uuidString, similar = UUID().uuidString
-        let early = now.addingTimeInterval(-20), late = now.addingTimeInterval(-10)
+        let desktop = try Fixture.index(root, "antigravity")
+        let cli = try Fixture.index(root, "antigravity-cli")
+        let newerDesktop = UUID().uuidString
+        let newerCLI = UUID().uuidString
+        let tie = UUID().uuidString
+        let mirrored = UUID().uuidString
+        let similar = UUID().uuidString
+        let early = now.addingTimeInterval(-20)
+        let late = now.addingTimeInterval(-10)
         // An empty source passes the SQL filter in both stores, so only the merge can remove these.
-        desktop.add(newerDesktop, late); cli.add(newerDesktop, early)
-        desktop.add(newerCLI, early); cli.add(newerCLI, late)
-        desktop.add(tie, late); cli.add(tie, late)
+        desktop.add(newerDesktop, late)
+        cli.add(newerDesktop, early)
+        desktop.add(newerCLI, early)
+        cli.add(newerCLI, late)
+        desktop.add(tie, late)
+        cli.add(tie, late)
         desktop.add(mirrored, late, source: "SOURCE_CLI")
         desktop.add(similar, late, source: "SOURCE_XCLI")
         let rows = readAgy(now: now, base: root)
@@ -182,7 +210,8 @@ struct AgyChecks {
         let empty = scanAgy(now: now, base: root)
         precondition(empty.rows.isEmpty && empty.failed.isEmpty)
 
-        let run = UUID().uuidString, wait = UUID().uuidString
+        let run = UUID().uuidString
+        let wait = UUID().uuidString
         store.add(run, now.addingTimeInterval(-2))
         store.add(wait, now.addingTimeInterval(-3), waiting: 1)
         let good = scanAgy(now: now, base: root)
@@ -223,7 +252,8 @@ struct AgyChecks {
         let steps = try Fixture.steps(root, "antigravity", id)
         steps.step(1, blob(now.addingTimeInterval(-10), 42), kind: 15, status: 3)
         let good = readAgy(now: now, base: root)
-        precondition(good.count == 1 && good[0].phase == .done && good[0].tokens == 42 && good[0].intervals.count == 1)
+        precondition(
+            good.count == 1 && good[0].phase == .done && good[0].tokens == 42 && good[0].intervals.count == 1)
 
         steps.lock("steps")
         let locked = scanAgy(now: now, base: root)

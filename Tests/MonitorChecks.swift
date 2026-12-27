@@ -10,8 +10,10 @@ enum MonitorChecks {
         precondition(!monitor.enabled && monitor.briefs.isEmpty)
         let now = Date()
         var parent = Session(id: "root", provider: .codex, title: "Root", phase: .running, updated: now, cli: true)
-        let first = Session(id: "a", provider: .codex, title: "A", phase: .running, updated: now, parent: parent.uid)
-        let second = Session(id: "b", provider: .codex, title: "B", phase: .running, updated: now, parent: first.uid)
+        let first = Session(
+            id: "a", provider: .codex, title: "A", phase: .running, updated: now, parent: parent.uid)
+        let second = Session(
+            id: "b", provider: .codex, title: "B", phase: .running, updated: now, parent: first.uid)
         var approval = Session(id: "c", provider: .claude, title: "C", phase: .approval, updated: now)
         var stale = first
         stale.phase = .waiting
@@ -42,11 +44,13 @@ enum MonitorChecks {
         restored.setGoal(approval, "")
         precondition(restored.goal(approval) == "Updated")
 
-        let ranges = [-4500 ... -3000, -3300 ... -2700, -30 ... 20]
-        let clipped = ActivityWindow.merge(ranges.map {
-            DateInterval(start: now.addingTimeInterval(Double($0.lowerBound)),
-                         end: now.addingTimeInterval(Double($0.upperBound)))
-        }, endingAt: now)
+        let ranges = [-4500 ... -3000, -3300 ... -2700, -30...20]
+        let clipped = ActivityWindow.merge(
+            ranges.map {
+                DateInterval(
+                    start: now.addingTimeInterval(Double($0.lowerBound)),
+                    end: now.addingTimeInterval(Double($0.upperBound)))
+            }, endingAt: now)
         precondition(clipped.map(\.duration) == [900, 30])
         try ownerLookup()
         print("Monitor / persistence / routing / activity OK")

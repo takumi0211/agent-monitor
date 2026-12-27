@@ -1,17 +1,17 @@
 import Foundation
 
 let usage = """
-Usage: agent-report --provider codex|claude|agy --id UUID [options]
-  --id UUID              Defaults to CODEX_THREAD_ID for Codex.
-  --parent PROVIDER:UUID Link a parent session, e.g. codex:UUID.
-  --name STR  --goal STR  --tool STR  --reason STR
-  --state running|waiting|approval|done|failed|idle
-  --help
+    Usage: agent-report --provider codex|claude|agy --id UUID [options]
+      --id UUID              Defaults to CODEX_THREAD_ID for Codex.
+      --parent PROVIDER:UUID Link a parent session, e.g. codex:UUID.
+      --name STR  --goal STR  --tool STR  --reason STR
+      --state running|waiting|approval|done|failed|idle
+      --help
 
-Only specified fields change. An empty string clears a field except state.
-Setting state clears the previous reason. The done, failed and idle states also
-clear the previous tool. State, tool and reason expire independently after 120s.
-"""
+    Only specified fields change. An empty string clears a field except state.
+    Setting state clears the previous reason. The done, failed and idle states also
+    clear the previous tool. State, tool and reason expire independently after 120s.
+    """
 
 func fail(_ message: String, _ code: Int32 = 1) -> Never {
     FileHandle.standardError.write(Data("agent-report: \(message)\n".utf8))
@@ -30,13 +30,21 @@ let fields = ["parent", "name", "goal", "tool", "state", "reason"]
 let options = Set((["provider", "id"] + fields).map { "--" + $0 })
 
 var args = Array(CommandLine.arguments.dropFirst())
-if args.isEmpty || args == ["--help"] || args == ["-h"] { print(usage); exit(args.isEmpty ? 64 : 0) }
+if args.isEmpty || args == ["--help"] || args == ["-h"] {
+    print(usage)
+    exit(args.isEmpty ? 64 : 0)
+}
 var input: [String: String] = [:]
 while !args.isEmpty {
     let option = args.removeFirst()
-    if option == "--help" || option == "-h" { print(usage); exit(0) }
+    if option == "--help" || option == "-h" {
+        print(usage)
+        exit(0)
+    }
     guard options.contains(option) else { fail("Unknown option: \(option)", 64) }
-    guard let raw = args.first, !options.contains(raw), raw != "--help" else { fail("\(option) requires a value", 64) }
+    guard let raw = args.first, !options.contains(raw), raw != "--help" else {
+        fail("\(option) requires a value", 64)
+    }
     args.removeFirst()
     let key = String(option.dropFirst(2))
     guard input[key] == nil else { fail("\(option) was specified twice", 64) }
@@ -64,8 +72,9 @@ guard fields.contains(where: { input[$0] != nil }) else { fail("Specify at least
 umask(0o077)
 guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
 else { fail("Cannot locate Application Support") }
-do { try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true) }
-catch { fail(error.localizedDescription) }
+do { try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true) } catch {
+    fail(error.localizedDescription)
+}
 let agent = support.appendingPathComponent("Agent")
 let reports = agent.appendingPathComponent("Reports")
 for path in [agent.path, reports.path] {
@@ -88,7 +97,9 @@ if lstat(target.path, &info) == 0 {
     guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid() else { fail("Unsafe file: \(target.path)") }
     guard let data = try? Data(contentsOf: target) else { fail("Cannot read: \(target.path)") }
     old = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
-} else if errno != ENOENT { posixFail(target.path) }
+} else if errno != ENOENT {
+    posixFail(target.path)
+}
 if let state = input["state"] {
     old["reason"] = nil
     if ["done", "failed", "idle"].contains(state) { old["tool"] = nil }
@@ -118,4 +129,7 @@ do {
     guard chmod(temporary.path, 0o600) == 0, rename(temporary.path, target.path) == 0 else {
         throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
     }
-} catch { unlink(temporary.path); fail("Cannot save: \(error.localizedDescription)") }
+} catch {
+    unlink(temporary.path)
+    fail("Cannot save: \(error.localizedDescription)")
+}

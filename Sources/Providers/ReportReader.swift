@@ -41,16 +41,20 @@ private func reportText(_ value: String?) -> String? {
 
 private func loadReports(_ directory: URL?) -> [String: AgentReport] {
     let fm = FileManager.default
-    guard let folder = directory ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+    guard
+        let folder = directory
+            ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("Agent/Reports", isDirectory: true),
-          let files = try? fm.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]) else { return [:] }
+        let files = try? fm.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey])
+    else { return [:] }
     var reports: [String: AgentReport] = [:]
     for file in files where file.pathExtension.lowercased() == "json" {
         guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-              info.isRegularFile == true, (info.fileSize ?? 0) <= 65_536,
-              let data = try? Data(contentsOf: file),
-              let report = try? JSONDecoder().decode(AgentReport.self, from: data) else { continue }
+            info.isRegularFile == true, (info.fileSize ?? 0) <= 65_536,
+            let data = try? Data(contentsOf: file),
+            let report = try? JSONDecoder().decode(AgentReport.self, from: data)
+        else { continue }
         let key = file.deletingPathExtension().lastPathComponent.lowercased()
         guard key == "\(report.provider)-\(report.id)".lowercased() else { continue }
         if let old = reports[key], old.updated >= report.updated { continue }
@@ -73,7 +77,8 @@ func mergeReports(_ rows: [Session], now: Date, directory: URL? = nil) -> [Sessi
         if let name = reportText(report.name) { result[i].title = name }
         if let goal = reportText(report.goal) { result[i].goal = goal }
         if let parent = reportText(report.parent),
-           let p = indexByKey[parent.lowercased().replacingOccurrences(of: ":", with: "-")] {
+            let p = indexByKey[parent.lowercased().replacingOccurrences(of: ":", with: "-")]
+        {
             proposed[rows[i].uid] = rows[p].uid
         }
         report.applyActivity(to: &result[i], at: now)
@@ -102,12 +107,13 @@ func mergeReports(_ rows: [Session], now: Date, directory: URL? = nil) -> [Sessi
     return result
 }
 
-private extension AgentReport {
-    func applyActivity(to row: inout Session, at now: Date) {
+extension AgentReport {
+    fileprivate func applyActivity(to row: inout Session, at now: Date) {
         let source = row
         var ignoredThrough: Double = -.infinity
         if let state, let phase = Phase(rawValue: state),
-            isFresh(stateUpdated, self, source, now: now) {
+            isFresh(stateUpdated, self, source, now: now)
+        {
             // Never demote an approval. Suppress details bundled with a conflicting
             // state, but allow a later standalone reason to explain the wait.
             if source.attention && phase.rank > source.phase.rank {
@@ -118,11 +124,13 @@ private extension AgentReport {
         }
         if let tool = reportText(tool), (toolUpdated ?? updated) > ignoredThrough,
             isFresh(toolUpdated, self, source, now: now),
-            !source.attention || source.tool == nil {
+            !source.attention || source.tool == nil
+        {
             row.tool = tool
         }
         if let reason = reportText(reason), (reasonUpdated ?? updated) > ignoredThrough,
-            isFresh(reasonUpdated, self, source, now: now) {
+            isFresh(reasonUpdated, self, source, now: now)
+        {
             row.note = reason
         }
     }

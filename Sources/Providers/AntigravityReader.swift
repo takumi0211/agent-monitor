@@ -40,8 +40,11 @@ private enum AgyReader {
             let name = URL(fileURLWithPath: path).absoluteString + (live ? "?mode=ro" : "?mode=ro&immutable=1")
             var handle: DB?
             defer { sqlite3_close(handle) }
-            guard sqlite3_open_v2(name, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_URI, nil) == SQLITE_OK,
-                  let db = handle else { continue }
+            guard
+                sqlite3_open_v2(name, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_URI, nil)
+                    == SQLITE_OK,
+                let db = handle
+            else { continue }
             sqlite3_busy_timeout(db, timeout)
             guard let value = body(db) else { continue }
             // An immutable connection does not notice writes, so discard a snapshot that may be torn.
@@ -109,18 +112,23 @@ private enum AgyReader {
         let before = stamp(path)
         let canCache = before?.isEmpty == false && !active(path)
         if canCache, let saved = stepCache[path], saved.stamp == before,
-           saved.updated == row.updated, saved.readAt <= now {
+            saved.updated == row.updated, saved.readAt <= now
+        {
             return .value(saved.batch)
         }
         stepCache[path] = nil
-        let result = read(path, timeout: 50) { decodeSteps(db: $0, recent: now.timeIntervalSince(row.updated) < 3600, now: now) }
+        let result = read(path, timeout: 50) {
+            decodeSteps(db: $0, recent: now.timeIntervalSince(row.updated) < 3600, now: now)
+        }
         if case .value(let batch) = result, canCache, let before, stamp(path) == before, !active(path) {
             stepCache[path] = CachedSteps(stamp: before, updated: row.updated, readAt: now, batch: batch)
         }
         return result
     }
 
-    static func summaries(_ root: URL, cli: Bool, now: Date, includeMirrors: Bool) -> (rows: [Session], failed: Bool) {
+    static func summaries(_ root: URL, cli: Bool, now: Date, includeMirrors: Bool) -> (
+        rows: [Session], failed: Bool
+    ) {
         let path = root.appendingPathComponent("conversation_summaries.db").path
         // Mirrored CLI rows must never consume the native Desktop history limit.
         let outcome: Outcome<[Session]> = read(path, timeout: 200) { db in
@@ -153,7 +161,9 @@ private enum AgyReader {
                     var item = row
                     if let old = previous[row.id] {
                         item.intervals = old.intervals
-                        if row.phase == .idle && old.updated == row.updated && (old.phase == .done || old.phase == .failed) {
+                        if row.phase == .idle && old.updated == row.updated
+                            && (old.phase == .done || old.phase == .failed)
+                        {
                             item.phase = old.phase
                         }
                     }
@@ -168,16 +178,17 @@ private enum AgyReader {
 
     static func index(_ db: DB, cli: Bool, now: Date, mirrors: Bool = false) -> [Session]? {
         guard let waiting = hasColumn(db, "has_waiting_steps"),
-              let spawned = hasColumn(db, "spawner_conversation_id") else { return nil }
+            let spawned = hasColumn(db, "spawner_conversation_id")
+        else { return nil }
         // Keep Desktop mirrors when the CLI store is absent. Merge by conversation ID below.
         let query = """
-        SELECT conversation_id, substr(title,1,120), status, unixepoch(last_user_input_time),
-               unixepoch(last_modified_time), killed, workspace_uris, source, \(waiting ? "has_waiting_steps" : "0")
-             , COALESCE(NULLIF(parent_conversation_id,''), \(spawned ? "spawner_conversation_id" : "NULL"))
-        FROM conversation_summaries WHERE step_count > 0
-          AND (\(cli ? 1 : 0) = 1 OR (substr(coalesce(source,''),-4) = '_CLI') = \(mirrors ? 1 : 0))
-        ORDER BY last_modified_time DESC LIMIT 80
-        """
+            SELECT conversation_id, substr(title,1,120), status, unixepoch(last_user_input_time),
+                   unixepoch(last_modified_time), killed, workspace_uris, source, \(waiting ? "has_waiting_steps" : "0")
+                 , COALESCE(NULLIF(parent_conversation_id,''), \(spawned ? "spawner_conversation_id" : "NULL"))
+            FROM conversation_summaries WHERE step_count > 0
+              AND (\(cli ? 1 : 0) = 1 OR (substr(coalesce(source,''),-4) = '_CLI') = \(mirrors ? 1 : 0))
+            ORDER BY last_modified_time DESC LIMIT 80
+            """
         var q: DB?
         guard sqlite3_prepare_v2(db, query, -1, &q, nil) == SQLITE_OK, let q else { return nil }
         defer { sqlite3_finalize(q) }
@@ -193,24 +204,32 @@ private enum AgyReader {
             if result.count >= 3 && age > 86400 { break }
             let raw = text(q, 2)
             var phase: Phase
-            if sqlite3_column_int(q, 5) != 0 { phase = .failed }
+            if sqlite3_column_int(q, 5) != 0 {
+                phase = .failed
+            }
             // Nothing is written while a step waits for the user, so silence is normal there.
-            else if sqlite3_column_int(q, 8) != 0 && age < 86400 { phase = .waiting }
-            else if raw == "CASCADE_RUN_STATUS_RUNNING" { phase = .running }
-            else if raw == "CASCADE_RUN_STATUS_IDLE" { phase = .idle }
-            else { phase = .unknown }
+            else if sqlite3_column_int(q, 8) != 0 && age < 86400 {
+                phase = .waiting
+            } else if raw == "CASCADE_RUN_STATUS_RUNNING" {
+                phase = .running
+            } else if raw == "CASCADE_RUN_STATUS_IDLE" {
+                phase = .idle
+            } else {
+                phase = .unknown
+            }
             phase = aged(phase, age)
             let start = Date(timeIntervalSince1970: sqlite3_column_double(q, 3))
-            let paths = try? JSONDecoder().decode([String].self, from: Data(text(q,6).utf8))
+            let paths = try? JSONDecoder().decode([String].self, from: Data(text(q, 6).utf8))
             let workspace = paths?.compactMap { URL(string: $0) }.first(where: { $0.isFileURL })
             let name = text(q, 1).trimmingCharacters(in: .whitespacesAndNewlines)
             let title = name.isEmpty ? (workspace?.lastPathComponent ?? "Antigravity") + " · " + id.prefix(6) : name
-            var item = Session(id: id, provider: .agy, title: title, phase: phase,
-                               started: start.timeIntervalSince1970 > 0 && start <= updated ? start : nil,
-                               updated: updated, cwd: workspace?.path,
-                               note: phase == .waiting ? "Waiting step · reason unavailable" : "",
-                               cli: cli || text(q, 7).hasSuffix("_CLI"))
-            let parent = text(q,9)
+            var item = Session(
+                id: id, provider: .agy, title: title, phase: phase,
+                started: start.timeIntervalSince1970 > 0 && start <= updated ? start : nil,
+                updated: updated, cwd: workspace?.path,
+                note: phase == .waiting ? "Waiting step · reason unavailable" : "",
+                cli: cli || text(q, 7).hasSuffix("_CLI"))
+            let parent = text(q, 9)
             if parent != id && UUID(uuidString: parent) != nil { item.parent = Provider.agy.rawValue + parent }
             result.append(item)
         }
@@ -236,7 +255,8 @@ private enum AgyReader {
                 if match && inner == nil { return integer() }
                 // An unrelated signed value can legally occupy ten bytes.
                 guard let last = b.prefix(10).firstIndex(where: { $0 < 128 }),
-                      last - b.startIndex < 9 || b[last] <= 1 else { return nil }
+                    last - b.startIndex < 9 || b[last] <= 1
+                else { return nil }
                 b = b[(last + 1)...]
             case 1: b = b.dropFirst(8)
             case 2:
@@ -253,9 +273,9 @@ private enum AgyReader {
     static func decodeSteps(db: DB, recent: Bool, now: Date) -> StepBatch? {
         var batch = StepBatch()
         let sql = """
-        SELECT step_type, status, length(error_details), CASE WHEN length(metadata)<=65536 THEN metadata END
-        FROM steps ORDER BY idx DESC LIMIT \(recent ? 1000 : 1)
-        """
+            SELECT step_type, status, length(error_details), CASE WHEN length(metadata)<=65536 THEN metadata END
+            FROM steps ORDER BY idx DESC LIMIT \(recent ? 1000 : 1)
+            """
         var q: DB?
         guard sqlite3_prepare_v2(db, sql, -1, &q, nil) == SQLITE_OK, let q else { return nil }
         defer { sqlite3_finalize(q) }
@@ -266,30 +286,35 @@ private enum AgyReader {
             let code = sqlite3_step(q)
             if code == SQLITE_DONE { break }
             guard code == SQLITE_ROW else { return nil }
-            let kind = sqlite3_column_int(q,0)
+            let kind = sqlite3_column_int(q, 0)
             if first {
-                if sqlite3_column_int(q,2) > 0 { batch.terminal = .failed }
-                else if kind == 15 && sqlite3_column_int(q,1) == 3 { batch.terminal = .done }
+                if sqlite3_column_int(q, 2) > 0 {
+                    batch.terminal = .failed
+                } else if kind == 15 && sqlite3_column_int(q, 1) == 3 {
+                    batch.terminal = .done
+                }
             }
             first = false
             guard recent else { break }
             // Missing, empty or oversized metadata says nothing about the older steps.
-            guard let blob = sqlite3_column_blob(q,3) else { continue }
-            let n = Int(sqlite3_column_bytes(q,3))
+            guard let blob = sqlite3_column_blob(q, 3) else { continue }
+            let n = Int(sqlite3_column_bytes(q, 3))
             budget -= n
             guard budget >= 0 else { break }
             let bytes = Array(UnsafeRawBufferPointer(start: blob, count: n))[...]
-            guard let seconds = number(bytes,1,1) else { continue }
+            guard let seconds = number(bytes, 1, 1) else { continue }
             let t = Date(timeIntervalSince1970: Double(seconds))
             if t < cutoff { break }
-            let tokens = number(bytes,9,10).flatMap { $0 < 10_000_000 ? $0 : nil }
+            let tokens = number(bytes, 9, 10).flatMap { $0 < 10_000_000 ? $0 : nil }
             batch.samples.append((t, tokens))
         }
         return batch
     }
 }
 
-func scanAgy(now: Date, base: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini")) -> AgyScan {
+func scanAgy(
+    now: Date, base: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini")
+) -> AgyScan {
     AgyReader.lock.lock()
     defer { AgyReader.lock.unlock() }
     var unique = [String: Session]()
@@ -297,7 +322,9 @@ func scanAgy(now: Date, base: URL = FileManager.default.homeDirectoryForCurrentU
     var failed = [String]()
     // The newest copy of a conversation wins. The CLI store is read first, so it wins ties.
     for folder in ["antigravity-cli", "antigravity"] {
-        let store = AgyReader.summaries(base.appendingPathComponent(folder), cli: folder.hasSuffix("-cli"), now: now, includeMirrors: unique.isEmpty)
+        let store = AgyReader.summaries(
+            base.appendingPathComponent(folder), cli: folder.hasSuffix("-cli"), now: now,
+            includeMirrors: unique.isEmpty)
         if store.failed { failed.append(folder) }
         for row in store.rows {
             retained.insert(base.appendingPathComponent("\(folder)/conversations/\(row.id).db").path)
@@ -310,6 +337,8 @@ func scanAgy(now: Date, base: URL = FileManager.default.homeDirectoryForCurrentU
     return AgyScan(rows: sorted, failed: failed)
 }
 
-func readAgy(now: Date, base: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini")) -> [Session] {
+func readAgy(
+    now: Date, base: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".gemini")
+) -> [Session] {
     scanAgy(now: now, base: base).rows
 }

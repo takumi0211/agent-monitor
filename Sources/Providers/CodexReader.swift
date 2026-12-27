@@ -7,7 +7,7 @@ private let activePhases: Set<Phase> = [.running, .approval, .waiting]
 private let activityKinds: Set<String> = [
     "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output",
     "agent_message", "agent_reasoning", "exec_command_begin", "exec_command_end",
-    "patch_apply_begin", "patch_apply_end"
+    "patch_apply_begin", "patch_apply_end",
 ]
 
 // Older logs write an empty ID when the turn is unknown.
@@ -22,7 +22,7 @@ private struct Rollout {
     var phase = Phase.unknown
     var requestText = ""
     var recentTools: [String] = []
-    var calls = [String:String]()
+    var calls = [String: String]()
     var start: Date?
     var updated = Date.distantPast
     var touched = Date.distantPast
@@ -65,13 +65,13 @@ private struct Rollout {
 
     private mutating func settle() {
         let open = Array(pending.values) + anonymous.map { $0.phase }
-        if open.isEmpty { phase = .running }
-        else { phase = open.contains(.approval) ? .approval : .waiting }
+        if open.isEmpty { phase = .running } else { phase = open.contains(.approval) ? .approval : .waiting }
     }
 
     private mutating func ask(_ next: Phase, call: String?) {
-        if let call { pending[call] = next }
-        else {
+        if let call {
+            pending[call] = next
+        } else {
             // A call already waiting for something else cannot own this request. One that ran but has
             // no output yet still can, because a run that fails in the sandbox may ask to retry.
             let open = calls.keys.filter { !executing.contains($0) && (pending[$0] ?? next) == next }
@@ -95,13 +95,16 @@ private struct Rollout {
     mutating func ingest(_ line: Data, since: Date, clock: ISO8601DateFormatter) {
         // Parse only event headers and explicit input requests, never retain prompt text.
         let prefix = String(decoding: line.prefix(280), as: UTF8.self)
-        guard prefix.contains("event_msg") || prefix.contains("function_call")
-                || prefix.contains("custom_tool_call") else { return }
+        guard
+            prefix.contains("event_msg") || prefix.contains("function_call")
+                || prefix.contains("custom_tool_call")
+        else { return }
         guard let row = try? JSONSerialization.jsonObject(with: line) as? Event,
-              let outer = row["type"] as? String, outer == "event_msg" || outer == "response_item",
-              let payload = row["payload"] as? Event, let kind = payload["type"] as? String,
-              let iso = row["timestamp"] as? String, let stamp = clock.date(from: iso),
-              stamp >= since else { return }
+            let outer = row["type"] as? String, outer == "event_msg" || outer == "response_item",
+            let payload = row["payload"] as? Event, let kind = payload["type"] as? String,
+            let iso = row["timestamp"] as? String, let stamp = clock.date(from: iso),
+            stamp >= since
+        else { return }
         let begun: Date? = (payload["started_at"] as? Double).map(Date.init(timeIntervalSince1970:))
         let ended: Date? = (payload["completed_at"] as? Double).map(Date.init(timeIntervalSince1970:))
         // Forked histories replay the parent's events with new envelope timestamps.
@@ -123,7 +126,9 @@ private struct Rollout {
                 let label = String(name.prefix(48))
                 calls[call] = label
                 recentTools = Array((recentTools + [label]).suffix(6))
-            } else if kind.hasSuffix("_output") { calls[call] = nil }
+            } else if kind.hasSuffix("_output") {
+                calls[call] = nil
+            }
         }
         switch kind {
         case "user_message":
@@ -131,28 +136,41 @@ private struct Rollout {
                 requestText = String(text.prefix(400))
             }
         case "task_started", "turn_started":
-            calls.removeAll(); recentTools.removeAll(); requestText = ""
+            calls.removeAll()
+            recentTools.removeAll()
+            requestText = ""
             start = begun ?? stamp
             turn = turnID
             phase = .running
-            pending.removeAll(); anonymous.removeAll(); executing.removeAll()
+            pending.removeAll()
+            anonymous.removeAll()
+            executing.removeAll()
         case "task_complete", "turn_complete", "turn_aborted", "task_failed":
             start = begun ?? start
             if let start, stamp > start { ranges.append(DateInterval(start: start, end: stamp)) }
-            if kind == "turn_aborted" { phase = .idle }
-            else if kind == "task_failed" { phase = .failed }
-            else { phase = .done }
-            pending.removeAll(); anonymous.removeAll(); executing.removeAll()
+            if kind == "turn_aborted" {
+                phase = .idle
+            } else if kind == "task_failed" {
+                phase = .failed
+            } else {
+                phase = .done
+            }
+            pending.removeAll()
+            anonymous.removeAll()
+            executing.removeAll()
         case "exec_approval_request", "apply_patch_approval_request", "request_permissions":
             if live { ask(.approval, call: call) }
         case "request_user_input":
             if live { ask(.waiting, call: call) }
         case "function_call":
             guard live, let name = payload["name"] as? String else { return }
-            if name == "request_permissions" { ask(.approval, call: call) }
-            else if name == "request_user_input" { ask(.waiting, call: call) }
+            if name == "request_permissions" {
+                ask(.approval, call: call)
+            } else if name == "request_user_input" {
+                ask(.waiting, call: call)
+            }
         case "function_call_output", "custom_tool_call_output", "exec_command_begin",
-             "exec_command_end", "patch_apply_begin", "patch_apply_end":
+            "exec_command_end", "patch_apply_begin", "patch_apply_end":
             guard let call else { return }
             if kind.hasSuffix("_begin") { executing.insert(call) } else { executing.remove(call) }
             guard !pending.isEmpty || !anonymous.isEmpty else { return }
@@ -160,8 +178,9 @@ private struct Rollout {
             settle()
         case "token_count":
             guard let info = payload["info"] as? Event,
-                  let last = info["last_token_usage"] as? Event,
-                  let n = last["output_tokens"] as? Int, n >= 0, n <= 10_000_000 else { return }
+                let last = info["last_token_usage"] as? Event,
+                let n = last["output_tokens"] as? Int, n >= 0, n <= 10_000_000
+            else { return }
             let total = (info["total_token_usage"] as? Event)?["output_tokens"] as? Int
             if live {
                 if total == nil || total != cumulative { counts.append((stamp, n)) }
@@ -194,14 +213,14 @@ private struct Rollout {
             }
             guard let hit else { continue }
             var first = data.startIndex
-            if let newline = data[..<hit].lastIndex(of: 10) { first = newline + 1 }
-            else if begin > 0 { continue } // The overlap of the next chunk covers this line.
+            if let newline = data[..<hit].lastIndex(of: 10) { first = newline + 1 } else if begin > 0 { continue }  // The overlap of the next chunk covers this line.
             guard let stop = data[hit...].firstIndex(of: 10) else { return }
             guard let row = try? JSONSerialization.jsonObject(with: data[first..<stop]) as? Event,
-                  row["type"] as? String == "event_msg",
-                  let payload = row["payload"] as? Event, let kind = payload["type"] as? String,
-                  kind == "task_started" || kind == "turn_started",
-                  let iso = row["timestamp"] as? String, let stamp = clock.date(from: iso) else { return }
+                row["type"] as? String == "event_msg",
+                let payload = row["payload"] as? Event, let kind = payload["type"] as? String,
+                kind == "task_started" || kind == "turn_started",
+                let iso = row["timestamp"] as? String, let stamp = clock.date(from: iso)
+            else { return }
             let begun: Date? = (payload["started_at"] as? Double).map(Date.init(timeIntervalSince1970:))
             let value: Date = begun ?? stamp
             guard value >= since else { return }
@@ -242,8 +261,9 @@ private struct Rollout {
         offset += UInt64(pos)
 
         if let from = edge {
-            if start != nil { edge = nil }
-            else if activePhases.contains(phase) {
+            if start != nil {
+                edge = nil
+            } else if activePhases.contains(phase) {
                 edge = nil
                 try? recover(file: file, edge: from, since: since, clock: clock)
             }
@@ -269,13 +289,16 @@ final class CodexReader: @unchecked Sendable {
         clock.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         var db: OpaquePointer?
         defer { sqlite3_close(db) }
-        guard sqlite3_open_v2(root.appendingPathComponent("state_5.sqlite").path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return stale() }
+        guard
+            sqlite3_open_v2(root.appendingPathComponent("state_5.sqlite").path, &db, SQLITE_OPEN_READONLY, nil)
+                == SQLITE_OK
+        else { return stale() }
         sqlite3_busy_timeout(db, 60)
         let sql = """
-        SELECT id,rollout_path,coalesce(nullif(name,''),nullif(title,''),''),cwd,updated_at,
-               created_at,agent_path,source
-        FROM threads WHERE archived=0 ORDER BY updated_at DESC LIMIT 64
-        """
+            SELECT id,rollout_path,coalesce(nullif(name,''),nullif(title,''),''),cwd,updated_at,
+                   created_at,agent_path,source
+            FROM threads WHERE archived=0 ORDER BY updated_at DESC LIMIT 64
+            """
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return stale() }
@@ -287,22 +310,31 @@ final class CodexReader: @unchecked Sendable {
             guard rc == SQLITE_ROW else { return stale() }
             let updated = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
             if result.count >= 3 && now.timeIntervalSince(updated) > 86400 { break }
-            let id = field(0), path = field(1), cwd = field(3), agent = field(6)
+            let id = field(0)
+            let path = field(1)
+            let cwd = field(3)
+            let agent = field(6)
             guard path.hasPrefix(root.path + "/sessions/"), path.hasSuffix(".jsonl") else { continue }
             if cwd.contains("/AgentLuna-") { continue }
             // Spawned threads may lack an agent path, so the source alone can prove a parent.
             var parent: String?
-            if let src = try? JSONSerialization.jsonObject(with:Data(field(7).utf8)) as? Event,
-               let sub = src["subagent"] as? Event, let spawn = sub["thread_spawn"] as? Event,
-               let owner = spawn["parent_thread_id"] as? String { parent = Provider.codex.rawValue + owner }
+            if let src = try? JSONSerialization.jsonObject(with: Data(field(7).utf8)) as? Event,
+                let sub = src["subagent"] as? Event, let spawn = sub["thread_spawn"] as? Event,
+                let owner = spawn["parent_thread_id"] as? String
+            {
+                parent = Provider.codex.rawValue + owner
+            }
             let isChild = parent != nil || !agent.isEmpty
             let since = isChild ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 5)) : Date.distantPast
             var log = cache[id] ?? Rollout()
-            do { try autoreleasepool { try log.refresh(path: path, since: since, now: now, clock: clock) } }
-            catch { log = Rollout() }
+            do { try autoreleasepool { try log.refresh(path: path, since: since, now: now, clock: clock) } } catch {
+                log = Rollout()
+            }
             cache[id] = log
             let name = field(2).split(whereSeparator: { $0.isNewline }).first.map(String.init) ?? ""
-            let fallback = agent.isEmpty ? URL(fileURLWithPath: cwd).lastPathComponent : String(agent.split(separator: "/").last ?? "Codex")
+            let fallback =
+                agent.isEmpty
+                ? URL(fileURLWithPath: cwd).lastPathComponent : String(agent.split(separator: "/").last ?? "Codex")
             let title = String((name.isEmpty ? fallback : name).prefix(90))
             let stamp = log.updated == .distantPast ? updated : log.updated
             var phase = log.phase
@@ -325,14 +357,21 @@ final class CodexReader: @unchecked Sendable {
                 tokens = sum
             }
             var note = ""
-            if phase == .unknown { note = "Status unavailable" }
-            else if !log.anonymous.isEmpty {
-                note = "Unconfirmed wait · last log " + stamp.formatted(date:.abbreviated,time:.standard)
-            } else if isChild { note = "Subagent" }
-            result.append(Session(id: id, provider: .codex, title: agent.isEmpty ? title : fallback, phase: phase, started: log.start,
-                                  updated: stamp, tokens: tokens, intervals: intervals, cwd: cwd,
-                                  note: note, cli: field(7) == "cli", parent: parent,
-                                  tool: activePhases.contains(phase) ? log.tool : nil, recentTools:log.recentTools,request:log.requestText, rolloutPath:field(7) == "cli" ? path : nil))
+            if phase == .unknown {
+                note = "Status unavailable"
+            } else if !log.anonymous.isEmpty {
+                note = "Unconfirmed wait · last log " + stamp.formatted(date: .abbreviated, time: .standard)
+            } else if isChild {
+                note = "Subagent"
+            }
+            result.append(
+                Session(
+                    id: id, provider: .codex, title: agent.isEmpty ? title : fallback, phase: phase,
+                    started: log.start,
+                    updated: stamp, tokens: tokens, intervals: intervals, cwd: cwd,
+                    note: note, cli: field(7) == "cli", parent: parent,
+                    tool: activePhases.contains(phase) ? log.tool : nil, recentTools: log.recentTools,
+                    request: log.requestText, rolloutPath: field(7) == "cli" ? path : nil))
         }
         let ids = Set(result.map(\.id))
         cache = cache.filter { ids.contains($0.key) }

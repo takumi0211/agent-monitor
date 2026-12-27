@@ -34,12 +34,15 @@ struct Checks {
         expect("id unique", rows.count - Set(rows.map { $0.id }).count)
         expect("title not empty", rows.filter { $0.title.trimmingCharacters(in: blank).isEmpty }.count)
         expect("updated not in future", rows.filter { $0.updated > limit }.count)
-        expect("started before updated", rows.filter { ($0.started ?? .distantPast) > $0.updated.addingTimeInterval(1) }.count)
+        expect(
+            "started before updated",
+            rows.filter { ($0.started ?? .distantPast) > $0.updated.addingTimeInterval(1) }.count)
         expect("tokens not negative", rows.filter { ($0.tokens ?? 0) < 0 }.count)
         expect("pid positive", rows.filter { ($0.pid ?? 1) <= 0 }.count)
         expect("intervals not in future", rows.filter { s in s.intervals.contains { $0.end > limit } }.count)
         let warm: [Double] = (0..<5).map { _ in timed(read).ms }.sorted()
-        print(String(format: "  time  first %.1f ms, repeat median %.1f ms, max %.1f ms", first.ms, warm[2], warm[4]))
+        print(
+            String(format: "  time  first %.1f ms, repeat median %.1f ms, max %.1f ms", first.ms, warm[2], warm[4]))
         expect("repeat median under 1000 ms", warm[2] < 1000 ? 0 : 1)
     }
 

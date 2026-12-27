@@ -29,14 +29,16 @@ struct TaskList: View {
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                LazyVStack(spacing:0) {
-                    ForEach(rows,id:\.uid) { row in
+                LazyVStack(spacing: 0) {
+                    ForEach(rows, id: \.uid) { row in
                         // One view per element lets the lazy stack resolve offscreen targets.
-                        VStack(spacing:0) {
-                            TaskRow(row:row,hovered:hover == row.uid,open:open,edit:edit)
-                                .background(Color.accentInk.opacity(pinned == row.uid ? 0.14 : hover == row.uid ? 0.09 : 0))
-                                .onHover { track(row.uid,$0) }
-                                .onDisappear { track(row.uid,false) }
+                        VStack(spacing: 0) {
+                            TaskRow(row: row, hovered: hover == row.uid, open: open, edit: edit)
+                                .background(
+                                    Color.accentInk.opacity(pinned == row.uid ? 0.14 : hover == row.uid ? 0.09 : 0)
+                                )
+                                .onHover { track(row.uid, $0) }
+                                .onDisappear { track(row.uid, false) }
                                 .accessibilityAddTraits(pinned == row.uid ? .isSelected : [])
                             if row.uid != rows.last?.uid { divider }
                         }.id(row.uid)
@@ -44,15 +46,15 @@ struct TaskList: View {
                 }
             }
             // Also runs when a scope change creates a new list, once that list is on screen.
-            .task(id:jump) { @MainActor in
+            .task(id: jump) { @MainActor in
                 guard let jump else { return }
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                proxy.scrollTo(jump.uid,anchor:.center)
+                proxy.scrollTo(jump.uid, anchor: .center)
                 // Row heights are estimates until realized, so settle once after layout.
-                try? await Task.sleep(for:.milliseconds(50))
+                try? await Task.sleep(for: .milliseconds(50))
                 guard !Task.isCancelled else { return }
-                proxy.scrollTo(jump.uid,anchor:.center)
+                proxy.scrollTo(jump.uid, anchor: .center)
                 finish(jump)
             }
         }

@@ -33,8 +33,11 @@ struct Hero: View {
             .help("現在稼働中のセッション数(Claude Code・Codex・Antigravity の合計)")
 
             VStack(spacing: 10) {
-                metric("WAITING", String(waiting), waiting > 0 ? Color(red:0.97,green:0.75,blue:0.40) : Color.muted)
-                    .help("承認待ち・入力待ちのセッション数")
+                metric(
+                    "WAITING", String(waiting),
+                    waiting > 0 ? Color(red: 0.97, green: 0.75, blue: 0.40) : Color.muted
+                )
+                .help("承認待ち・入力待ちのセッション数")
                 metric("OUTPUT / MIN", output, output == "—" ? Color.muted : Color.ink)
                     .help("稼働中セッションの直近60秒の出力トークン数の合計。≥ は一部のみ取得できた下限値、— は未取得")
             }

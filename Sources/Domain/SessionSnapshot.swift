@@ -9,16 +9,21 @@ struct SessionSnapshot {
     static func read(at date: Date, links: [String: String]) -> Self {
         let agy = scanAgy(now: date)
         let sessions = readClaude(now: date) + readCodex(now: date) + agy.rows
-        return Self(date: date, rows: reconcile(sessions, at: date, links: links),
-                    agyUnavailable: !agy.failed.isEmpty)
+        return Self(
+            date: date, rows: reconcile(sessions, at: date, links: links),
+            agyUnavailable: !agy.failed.isEmpty)
     }
 
-    static func reconcile(_ sessions: [Session], at date: Date, links: [String: String],
-                          reports: URL? = nil) -> [Session] {
+    static func reconcile(
+        _ sessions: [Session], at date: Date, links: [String: String],
+        reports: URL? = nil
+    ) -> [Session] {
         // Resolve duplicates before reading overrides so reports target the surviving row.
-        let newest = Dictionary(sessions.map { ($0.uid, $0) }, uniquingKeysWith: {
-            $0.updated >= $1.updated ? $0 : $1
-        })
+        let newest = Dictionary(
+            sessions.map { ($0.uid, $0) },
+            uniquingKeysWith: {
+                $0.updated >= $1.updated ? $0 : $1
+            })
         let rows = newest.values.sorted { $0.uid < $1.uid }.map { session -> Session in
             var row = session
             row.nativeParent = session.parent

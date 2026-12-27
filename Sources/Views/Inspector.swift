@@ -3,7 +3,7 @@ import SwiftUI
 @MainActor struct Inspector: View {
     let row: Session
     let model: Monitor
-    let lastSeen: Date? // set once the task is gone from the list
+    let lastSeen: Date?  // set once the task is gone from the list
     let back: () -> Void
     let open: () -> Void
     let drill: (() -> Void)?
@@ -30,7 +30,9 @@ import SwiftUI
                 Spacer()
                 Button(action: open) { Label("Open", systemImage: "arrow.up.right").contentShape(Rectangle()) }
                     .disabled(lastSeen != nil)
-                    .help(lastSeen == nil ? "Open this session in \(row.sourceLabel)" : "This task is no longer listed")
+                    .help(
+                        lastSeen == nil
+                            ? "Open this session in \(row.sourceLabel)" : "This task is no longer listed")
             }
             .buttonStyle(.plain)
             .font(.system(size: 11, weight: .medium))
@@ -43,13 +45,16 @@ import SwiftUI
                 .lineLimit(1)
                 .padding(.top, 10)
             HStack(spacing: 6) {
-                Circle().fill(lastSeen == nil ? row.signal : Color.muted).frame(width: 6, height: 6).accessibilityHidden(true)
-                Text(lastSeen == nil ? row.phase.label : "No longer listed · last \(row.phase.label)").foregroundStyle(Color.ink)
+                Circle().fill(lastSeen == nil ? row.signal : Color.muted).frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+                Text(lastSeen == nil ? row.phase.label : "No longer listed · last \(row.phase.label)")
+                    .foregroundStyle(Color.ink)
                 Text("· \(row.sourceLabel)").foregroundStyle(Color.muted)
             }
             .font(.system(size: 11))
             .padding(.top, 5)
-            Text("GOAL").font(.system(size:10,weight:.medium)).tracking(1.2).foregroundStyle(Color.muted).padding(.top,18)
+            Text("GOAL").font(.system(size: 10, weight: .medium)).tracking(1.2).foregroundStyle(Color.muted)
+                .padding(.top, 18)
             Text(goalText)
                 .font(.system(size: 12))
                 .foregroundStyle(goal.isEmpty ? Color.muted : Color.accentInk)
@@ -62,7 +67,7 @@ import SwiftUI
                 ForEach(fields) { line($0, height: rowHeight) }
             }
             Spacer(minLength: 6)
-            Text("LAST HOUR").font(.system(size:10,weight:.medium)).tracking(1.2).foregroundStyle(Color.muted)
+            Text("LAST HOUR").font(.system(size: 10, weight: .medium)).tracking(1.2).foregroundStyle(Color.muted)
             timeBar(now: now)
             if let drill {
                 Button(action: drill) {
@@ -138,7 +143,8 @@ import SwiftUI
                     let w: CGFloat = max(2, size.width * CGFloat(s.duration / span))
                     let x: CGFloat = size.width * CGFloat(s.start.timeIntervalSince(origin) / span)
                     let bar = CGRect(x: min(x, size.width - w), y: size.height / 2 - 6, width: w, height: 12)
-                    context.fill(Path(roundedRect: bar, cornerRadius: min(2.5, w / 2)), with: .color(Color.accentInk))
+                    context.fill(
+                        Path(roundedRect: bar, cornerRadius: min(2.5, w / 2)), with: .color(Color.accentInk))
                 }
             }
             .frame(height: 18)
@@ -153,12 +159,14 @@ import SwiftUI
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Activity in the last hour")
-        .accessibilityValue(spans.isEmpty ? "No activity" : "\(clock(spans.reduce(0.0) { $0 + $1.duration })) active")
+        .accessibilityValue(
+            spans.isEmpty ? "No activity" : "\(clock(spans.reduce(0.0) { $0 + $1.duration })) active")
     }
 
     private var elapsed: String { row.duration(at: lastSeen ?? Date()) }
     private var input: String {
-        row.note.isEmpty || row.note.contains("Claude Code ·") || row.note == "Subagent" ? (row.phase == .approval ? "Approval needed" : "Waiting for you") : row.note
+        row.note.isEmpty || row.note.contains("Claude Code ·") || row.note == "Subagent"
+            ? (row.phase == .approval ? "Approval needed" : "Waiting for you") : row.note
     }
     private var speed: String {
         guard let tokens = row.tokens else { return "—" }

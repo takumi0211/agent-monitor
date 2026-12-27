@@ -1,5 +1,5 @@
-import Foundation
 import Darwin
+import Foundation
 
 private typealias ClaudeJSON = [String: Any]
 
@@ -16,7 +16,7 @@ private struct ClaudeLog {
     var cli = true
     var requestText = ""
     var recentTools: [String] = []
-    var tools = [String:(name: String, opened: Date)]()
+    var tools = [String: (name: String, opened: Date)]()
     var start: Date?
     var end: Date?
     var metaStart: Date?
@@ -36,11 +36,13 @@ private struct ClaudeLog {
     mutating func parse(_ data: Data, since cutoff: Date, sidechain: Bool) {
         for line in data.split(separator: 10) where line.count < 1_000_000 {
             guard let row = try? JSONSerialization.jsonObject(with: line) as? ClaudeJSON,
-                  let kind = row["type"] as? String, sidechain || row["isSidechain"] as? Bool != true else { continue }
+                let kind = row["type"] as? String, sidechain || row["isSidechain"] as? Bool != true
+            else { continue }
             if kind == "custom-title" { custom = row["customTitle"] as? String }
             if kind == "ai-title" { ai = row["aiTitle"] as? String }
             guard kind == "assistant" || kind == "user" || (row["subtype"] as? String == "turn_duration"),
-                  let stamp = row["timestamp"] as? String, let time = claudeISO.date(from: stamp) else { continue }
+                let stamp = row["timestamp"] as? String, let time = claudeISO.date(from: stamp)
+            else { continue }
             cwd = row["cwd"] as? String ?? cwd
             cli = row["entrypoint"] as? String != "claude-desktop"
             let message = row["message"] as? ClaudeJSON
@@ -49,18 +51,24 @@ private struct ClaudeLog {
                 for block in blocks ?? [] {
                     if let id = block["tool_use_id"] as? String { tools[id] = nil }
                 }
-                let text = message?["content"] as? String ?? blocks?.first(where: { $0["type"] as? String == "text" })?["text"] as? String ?? ""
+                let text =
+                    message?["content"] as? String ?? blocks?.first(where: { $0["type"] as? String == "text" })?[
+                        "text"] as? String ?? ""
                 let ended = phase == .done || phase == .failed || phase == .idle
                 if text.hasPrefix("[Request interrupted by user"), text.hasSuffix("]") {
                     // Written by the CLI, not a request: close the open turn and keep its request text.
                     if let opened = metaStart {
                         start = opened
                         metaStart = nil
-                    } else if ended { continue }
+                    } else if ended {
+                        continue
+                    }
                     tools.removeAll()
                     phase = .idle
                 } else {
-                    if row["toolUseResult"] != nil || blocks?.contains(where: { $0["type"] as? String == "tool_result" }) == true {
+                    if row["toolUseResult"] != nil
+                        || blocks?.contains(where: { $0["type"] as? String == "tool_result" }) == true
+                    {
                         // A result is progress: without this a turn looks stale right after a long tool.
                         if !ended { end = time }
                         continue
@@ -72,13 +80,16 @@ private struct ClaudeLog {
                     }
                     phase = .unknown
                     requestText = String(text.prefix(400))
-                    tools.removeAll(); recentTools.removeAll()
+                    tools.removeAll()
+                    recentTools.removeAll()
                     start = time
                     metaStart = nil
                 }
             } else if kind == "assistant" {
                 for block in message?["content"] as? [ClaudeJSON] ?? [] {
-                    if block["type"] as? String == "tool_use", let id = block["id"] as? String, let name = block["name"] as? String {
+                    if block["type"] as? String == "tool_use", let id = block["id"] as? String,
+                        let name = block["name"] as? String
+                    {
                         let label = String(name.prefix(48))
                         tools[id] = (name: label, opened: time)
                         recentTools = Array((recentTools + [label]).suffix(6))
@@ -89,12 +100,16 @@ private struct ClaudeLog {
                     metaStart = nil
                 }
                 if let id = message?["id"] as? String,
-                   let tokens = (message?["usage"] as? ClaudeJSON)?["output_tokens"] as? Int,
-                   time >= cutoff {
+                    let tokens = (message?["usage"] as? ClaudeJSON)?["output_tokens"] as? Int,
+                    time >= cutoff
+                {
                     usage[id] = (time, max(tokens, usage[id]?.1 ?? 0))
                 }
-                if row["isApiErrorMessage"] as? Bool == true { phase = .failed }
-                else { phase = message?["stop_reason"] as? String == "end_turn" ? .done : .unknown }
+                if row["isApiErrorMessage"] as? Bool == true {
+                    phase = .failed
+                } else {
+                    phase = message?["stop_reason"] as? String == "end_turn" ? .done : .unknown
+                }
             } else if phase != .failed && phase != .idle {
                 phase = .done
                 if let ms = row["durationMs"] as? Double, ms > 0 {
@@ -147,15 +162,18 @@ final class ClaudeReader: @unchecked Sendable {
     private var starts: [String: Date] = [:]
     private let processStart: Date?
 
-    init(root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"),
-         processStart: Date? = nil) {
+    init(
+        root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"),
+        processStart: Date? = nil
+    ) {
         self.root = root
         self.processStart = processStart
     }
 
     private func list(_ directory: URL) -> [URL] {
-        (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey],
-                                    options: .skipsHiddenFiles)) ?? []
+        (try? fm.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: [.contentModificationDateKey],
+            options: .skipsHiddenFiles)) ?? []
     }
 
     private func sessions() -> [String: ClaudeJSON] {
@@ -163,15 +181,22 @@ final class ClaudeReader: @unchecked Sendable {
         starts.removeAll()
         for url in list(root.appendingPathComponent("sessions")) where url.pathExtension == "json" {
             guard let data = try? Data(contentsOf: url),
-                  let d = try? JSONSerialization.jsonObject(with: data) as? ClaudeJSON,
-                  let id = d["sessionId"] as? String, let pid = d["pid"] as? Int32, pid > 0 else { continue }
+                let d = try? JSONSerialization.jsonObject(with: data) as? ClaudeJSON,
+                let id = d["sessionId"] as? String, let pid = d["pid"] as? Int32, pid > 0
+            else { continue }
             var info = proc_bsdinfo()
             let n = Int32(MemoryLayout<proc_bsdinfo>.size)
             guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, n) == n else { continue }
             if let stamp = d["procStart"] as? String, let date = procDate.date(from: stamp),
-               abs(date.timeIntervalSince1970 - Double(info.pbi_start_tvsec)) > 2 { continue }
+                abs(date.timeIntervalSince1970 - Double(info.pbi_start_tvsec)) > 2
+            {
+                continue
+            }
             result[id] = d
-            let began = processStart ?? Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000)
+            let began =
+                processStart
+                ?? Date(
+                    timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000)
             // Two processes may share a session; a child may belong to the older one.
             starts[id] = min(began, starts[id] ?? began)
         }
@@ -180,7 +205,8 @@ final class ClaudeReader: @unchecked Sendable {
 
     private func log(_ url: URL, now: Date) -> ClaudeLog? {
         guard let attrs = try? fm.attributesOfItem(atPath: url.path),
-              let modified = attrs[.modificationDate] as? Date else { return nil }
+            let modified = attrs[.modificationDate] as? Date
+        else { return nil }
         let size: UInt64 = (attrs[.size] as? NSNumber)?.uint64Value ?? 0
         let inode: UInt64 = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
         let old = cache[url]
@@ -194,7 +220,8 @@ final class ClaudeReader: @unchecked Sendable {
 
             // Appended file: parse only the new complete lines.
             if var entry = old, entry.inode == inode, size > entry.size, entry.offset > 0,
-               length >= entry.offset, length - entry.offset < limit {
+                length >= entry.offset, length - entry.offset < limit
+            {
                 let base = entry.offset - 1
                 try file.seek(toOffset: base)
                 if let data = try file.read(upToCount: Int(length - base)), data.first == 10 {
@@ -218,8 +245,9 @@ final class ClaudeReader: @unchecked Sendable {
             guard let last = chunk.lastIndex(of: 10) else { return old?.log }
             var result = ClaudeLog()
             result.parse(chunk.prefix(through: last), since: cutoff, sidechain: sidechain)
-            cache[url] = ClaudeEntry(modified: modified, size: size, inode: inode,
-                                     offset: base + UInt64(last - data.startIndex) + 1, log: result)
+            cache[url] = ClaudeEntry(
+                modified: modified, size: size, inode: inode,
+                offset: base + UInt64(last - data.startIndex) + 1, log: result)
             return result
         } catch { return old?.log }
     }
@@ -234,10 +262,17 @@ final class ClaudeReader: @unchecked Sendable {
         if now.timeIntervalSince(lastScan) >= 15 || !ids.isSubset(of: known) {
             let project = root.appendingPathComponent("projects")
             let indexed: [(URL, Date)] = list(project).flatMap { list($0) }.filter { $0.pathExtension == "jsonl" }
-                .map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date.distantPast) }
+                .map {
+                    (
+                        $0,
+                        (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+                            ?? Date.distantPast
+                    )
+                }
                 .sorted { $0.1 > $1.1 }
             files = indexed.enumerated().compactMap { i, pair in
-                i < 3 || pair.1 >= cutoff || ids.contains(pair.0.deletingPathExtension().lastPathComponent) ? pair.0 : nil
+                i < 3 || pair.1 >= cutoff || ids.contains(pair.0.deletingPathExtension().lastPathComponent)
+                    ? pair.0 : nil
             }
             // Compare paths: a directory URL keeps its trailing slash and never equals a file URL.
             let keep = Set(files.map(\.path))
@@ -271,7 +306,9 @@ final class ClaudeReader: @unchecked Sendable {
             default: break
             }
             let tools = log.openTools(since: starts[id])
-            if d != nil && tools.contains("AskUserQuestion") && (phase == .running || phase == .waiting) { phase = .waiting }
+            if d != nil && tools.contains("AskUserQuestion") && (phase == .running || phase == .waiting) {
+                phase = .waiting
+            }
             let active = phase == .running || phase == .approval || phase == .waiting
             // Idle process heartbeats are not completion events.
             let heartbeat = date("statusUpdatedAt") ?? date("updatedAt") ?? .distantPast
@@ -283,22 +320,24 @@ final class ClaudeReader: @unchecked Sendable {
             let project = cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Claude Code"
             let title = log.title ?? (d?["name"] as? String) ?? (project + " · " + String(id.prefix(5)))
             let requested = date("promptedAt") ?? date("startedAt")
-            let start = active ? [requested,log.start].compactMap { $0 }.max() : log.start
+            let start = active ? [requested, log.start].compactMap { $0 }.max() : log.start
             let recent = log.usage.values.filter { now.timeIntervalSince($0.0) < 60 && $0.0 <= now }
             var spans = log.intervals.filter { now.timeIntervalSince($0.end) <= 3600 }
             if active, let start {
                 let stop = phase == .running ? now : min(updated, now)
                 if start < stop { spans.append(DateInterval(start: start, end: stop)) }
             }
-            output.append(Session(id: id, provider: .claude, title: String(title.prefix(100)), phase: phase,
-                                  started: start, updated: updated,
-                                  tokens: recent.isEmpty ? nil : recent.reduce(0) { $0 + $1.1 },
-                                  intervals: spans, pid: d?["pid"] as? Int32, cwd: cwd,
-                                  note: d == nil ? "Claude Code · Local history" : "Claude Code · Session status",
-                                  cli: (d?["entrypoint"] as? String).map { $0 != "claude-desktop" } ?? log.cli,
-                                  tool: active ? tools.first : nil,recentTools:log.recentTools,request:log.requestText))
+            output.append(
+                Session(
+                    id: id, provider: .claude, title: String(title.prefix(100)), phase: phase,
+                    started: start, updated: updated,
+                    tokens: recent.isEmpty ? nil : recent.reduce(0) { $0 + $1.1 },
+                    intervals: spans, pid: d?["pid"] as? Int32, cwd: cwd,
+                    note: d == nil ? "Claude Code · Local history" : "Claude Code · Session status",
+                    cli: (d?["entrypoint"] as? String).map { $0 != "claude-desktop" } ?? log.cli,
+                    tool: active ? tools.first : nil, recentTools: log.recentTools, request: log.requestText))
         }
-        let parents = Dictionary(output.map { ($0.id,$0) }, uniquingKeysWith: { a,_ in a })
+        let parents = Dictionary(output.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for file in files {
             let base = file.deletingPathExtension()
             guard let owner = parents[base.lastPathComponent] else { continue }
@@ -316,20 +355,24 @@ final class ClaudeReader: @unchecked Sendable {
         guard began != nil || owner.updated >= cutoff else { return [] }
         var output: [Session] = []
         for meta in list(directory) where meta.lastPathComponent.hasSuffix(".meta.json") {
-            guard let modified = try? meta.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
-                  modified >= cutoff || began != nil,
-                  let data = try? Data(contentsOf: meta), data.count < 65536,
-                  let d = try? JSONSerialization.jsonObject(with:data) as? ClaudeJSON,
-                  (d["spawnDepth"] as? Int ?? 1) == 1 else { continue }
+            guard
+                let modified = try? meta.resourceValues(forKeys: [.contentModificationDateKey])
+                    .contentModificationDate,
+                modified >= cutoff || began != nil,
+                let data = try? Data(contentsOf: meta), data.count < 65536,
+                let d = try? JSONSerialization.jsonObject(with: data) as? ClaudeJSON,
+                (d["spawnDepth"] as? Int ?? 1) == 1
+            else { continue }
             let url = meta.deletingPathExtension().deletingPathExtension().appendingPathExtension("jsonl")
-            guard let child = log(url,now:now), let stamp = child.end, stamp >= cutoff else { continue }
+            guard let child = log(url, now: now), let stamp = child.end, stamp >= cutoff else { continue }
             let tools = child.openTools(since: began)
             let phase: Phase
             switch child.phase {
-            case .done, .failed, .idle: phase = child.phase // The child's own log outranks "finished".
+            case .done, .failed, .idle: phase = child.phase  // The child's own log outranks "finished".
             default:
-                if d["finished"] as? Bool == true { phase = .idle }
-                else {
+                if d["finished"] as? Bool == true {
+                    phase = .idle
+                } else {
                     // A child silent since before this process started died with the previous process.
                     let current = began.map { stamp >= $0 } ?? false
                     // Nothing is logged while a tool runs, so an open call earns a longer grace period.
@@ -340,12 +383,18 @@ final class ClaudeReader: @unchecked Sendable {
             let task = (d["description"] as? String) ?? (d["agentType"] as? String) ?? "Subagent"
             let childID = owner.id + "/" + url.deletingPathExtension().lastPathComponent
             var intervals = child.intervals
-            if phase == .running, let start = child.start, start < now { intervals.append(DateInterval(start:start,end:now)) }
+            if phase == .running, let start = child.start, start < now {
+                intervals.append(DateInterval(start: start, end: now))
+            }
             let tokens = child.usage.values.filter { now.timeIntervalSince($0.0) < 60 }
-            output.append(Session(id:childID, provider:.claude, title:String(task.prefix(88)), phase:phase,
-                                  started:child.start, updated:stamp, tokens:tokens.isEmpty ? nil : tokens.reduce(0){$0 + $1.1},
-                                  intervals:intervals,pid:owner.pid,cwd:owner.cwd,note:"Subagent",cli:owner.cli,
-                                  parent:Provider.claude.rawValue + owner.id, tool:phase == .running ? tools.first : nil,recentTools:child.recentTools,request:child.requestText))
+            output.append(
+                Session(
+                    id: childID, provider: .claude, title: String(task.prefix(88)), phase: phase,
+                    started: child.start, updated: stamp,
+                    tokens: tokens.isEmpty ? nil : tokens.reduce(0) { $0 + $1.1 },
+                    intervals: intervals, pid: owner.pid, cwd: owner.cwd, note: "Subagent", cli: owner.cli,
+                    parent: Provider.claude.rawValue + owner.id, tool: phase == .running ? tools.first : nil,
+                    recentTools: child.recentTools, request: child.requestText))
         }
         return output
     }

@@ -1,7 +1,9 @@
 import Foundation
 
 enum Provider: String, CaseIterable, Hashable {
-    case claude = "Claude Code", codex = "Codex", agy = "Antigravity"
+    case claude = "Claude Code"
+    case codex = "Codex"
+    case agy = "Antigravity"
 }
 
 enum Phase: String, Hashable {

@@ -1,10 +1,5 @@
 import Foundation
 
-// mkdir -p build
-// swiftc Report/main.swift -o build/agent-report
-// swiftc -parse-as-library Core.swift ReportReader.swift Tests/ReportChecks.swift -o build/report-check
-// build/report-check build/agent-report
-
 private func check(_ condition: Bool, _ message: String) throws {
     guard condition else {
         throw NSError(domain: "ReportChecks", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
@@ -21,7 +16,8 @@ private func check(_ condition: Bool, _ message: String) throws {
             print("usage: report-check PATH_TO_AGENT_REPORT")
             exit(64)
         }
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("report-check-" + UUID().uuidString)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "report-check-" + UUID().uuidString)
         // The tool resolves Application Support through this variable, so real reports are never touched.
         setenv("CFFIXED_USER_HOME", root.path, 1)
         var failure: Error?
@@ -47,9 +43,10 @@ private func check(_ condition: Bool, _ message: String) throws {
 
     // Times are offsets in seconds from `base`.
     static func row(_ phase: Phase, started: Double?, updated: Double) -> Session {
-        Session(id: id, provider: .codex, title: "Log title", phase: phase,
-                started: started.map { Date(timeIntervalSince1970: base + $0) },
-                updated: Date(timeIntervalSince1970: base + updated), note: "log", tool: "exec")
+        Session(
+            id: id, provider: .codex, title: "Log title", phase: phase,
+            started: started.map { Date(timeIntervalSince1970: base + $0) },
+            updated: Date(timeIntervalSince1970: base + updated), note: "log", tool: "exec")
     }
 
     static func merge(_ folder: URL, _ row: Session, at offset: Double) -> Session {
@@ -78,15 +75,21 @@ private func check(_ condition: Bool, _ message: String) throws {
 
     static func reader(_ folder: URL) throws {
         // Turn starts at 0, report at 10.5, ordinary output at 11.
-        try save(folder, ["state": "waiting", "tool": "Read", "reason": "Need key", "name": "Named", "goal": "Ship",
-                          "updated": Int(base) + 10, "stateUpdated": base + 10.5,
-                          "toolUpdated": base + 10.5, "reasonUpdated": base + 10.5])
+        try save(
+            folder,
+            [
+                "state": "waiting", "tool": "Read", "reason": "Need key", "name": "Named", "goal": "Ship",
+                "updated": Int(base) + 10, "stateUpdated": base + 10.5,
+                "toolUpdated": base + 10.5, "reasonUpdated": base + 10.5,
+            ])
         var got = merge(folder, row(.running, started: 0, updated: 11), at: 12)
-        try check(got.phase == .waiting && got.tool == "Read" && got.note == "Need key",
-                  "ordinary output must not invalidate a report")
+        try check(
+            got.phase == .waiting && got.tool == "Read" && got.note == "Need key",
+            "ordinary output must not invalidate a report")
 
         got = merge(folder, row(.running, started: 10.8, updated: 11), at: 12)
-        try check(got.phase == .running && got.tool == "exec" && got.note == "log", "a new turn must drop the report")
+        try check(
+            got.phase == .running && got.tool == "exec" && got.note == "log", "a new turn must drop the report")
         try check(got.title == "Named" && got.goal == "Ship", "name and goal must outlive the turn")
 
         for phase in [Phase.done, .failed, .idle] {
@@ -110,23 +113,38 @@ private func check(_ condition: Bool, _ message: String) throws {
         try check(got.phase == .waiting, "an unknown turn start must accept a newer report")
 
         // Fields expire independently.
-        try save(folder, ["state": "waiting", "tool": "Read", "reason": "Old", "updated": Int(base),
-                          "stateUpdated": base, "toolUpdated": base + 200, "reasonUpdated": base])
+        try save(
+            folder,
+            [
+                "state": "waiting", "tool": "Read", "reason": "Old", "updated": Int(base),
+                "stateUpdated": base, "toolUpdated": base + 200, "reasonUpdated": base,
+            ])
         got = merge(folder, row(.running, started: -10, updated: 201), at: 202)
-        try check(got.phase == .running && got.tool == "Read" && got.note == "log", "a fresh tool must not revive a state")
+        try check(
+            got.phase == .running && got.tool == "Read" && got.note == "log", "a fresh tool must not revive a state"
+        )
 
         // A log wait is not hidden by a newer non-wait report.
-        try save(folder, ["state": "running", "reason": "Compiling", "updated": Int(base) + 10,
-                          "stateUpdated": base + 10, "reasonUpdated": base + 10])
+        try save(
+            folder,
+            [
+                "state": "running", "reason": "Compiling", "updated": Int(base) + 10,
+                "stateUpdated": base + 10, "reasonUpdated": base + 10,
+            ])
         got = merge(folder, row(.approval, started: 0, updated: 5), at: 12)
         try check(got.phase == .approval && got.note == "log", "a log wait must stay visible")
 
-        try save(folder, ["state": "waiting", "updated": base+11, "tool": "Other",
-                          "stateUpdated": base+11, "toolUpdated": base+12,
-                          "reason": "Review", "reasonUpdated": base+12])
+        try save(
+            folder,
+            [
+                "state": "waiting", "updated": base + 11, "tool": "Other",
+                "stateUpdated": base + 11, "toolUpdated": base + 12,
+                "reason": "Review", "reasonUpdated": base + 12,
+            ])
         got = merge(folder, row(.approval, started: 0, updated: 10), at: 13)
-        try check(got.phase == .approval && got.tool == "exec" && got.note == "Review",
-                  "a report must preserve the native approval and the correct tool")
+        try check(
+            got.phase == .approval && got.tool == "exec" && got.note == "Review",
+            "a report must preserve the native approval and the correct tool")
         var missing = row(.approval, started: 0, updated: 10)
         missing.tool = nil
         got = merge(folder, missing, at: 13)
@@ -171,36 +189,44 @@ private func check(_ condition: Bool, _ message: String) throws {
         let old = Int(begin) - 3600
         try save(folder, ["state": "waiting", "reason": "Old", "updated": old])
         var report = try run("--tool", "Read")
-        try check(time(report, "stateUpdated") == Double(old) && time(report, "reasonUpdated") == Double(old),
-                  "tool-only update must keep the old state and reason times")
+        try check(
+            time(report, "stateUpdated") == Double(old) && time(report, "reasonUpdated") == Double(old),
+            "tool-only update must keep the old state and reason times")
         try check(time(report, "toolUpdated") >= begin, "tool time must advance")
         try check(report["updated"] as? Int == old, "older readers must not see the state as new")
-        var session = Session(id: id, provider: .codex, title: "Log", phase: .running,
-                              started: Date(timeIntervalSince1970: begin - 7200), updated: Date())
+        var session = Session(
+            id: id, provider: .codex, title: "Log", phase: .running,
+            started: Date(timeIntervalSince1970: begin - 7200), updated: Date())
         session = mergeReports([session], now: Date(), directory: folder)[0]
         try check(session.phase == .running && session.tool == "Read", "tool-only update revived an old wait")
 
         let toolTime = time(report, "toolUpdated")
         report = try run("--name", "Named", "--goal", "Ship", "--parent", "codex:" + other)
-        try check(time(report, "toolUpdated") == toolTime && report["updated"] as? Int == old,
-                  "metadata must not advance any time")
+        try check(
+            time(report, "toolUpdated") == toolTime && report["updated"] as? Int == old,
+            "metadata must not advance any time")
 
         report = try run("--reason", "New")
-        try check(time(report, "reasonUpdated") >= toolTime && time(report, "stateUpdated") == Double(old)
-                    && time(report, "toolUpdated") == toolTime, "reason must be timed alone")
+        try check(
+            time(report, "reasonUpdated") >= toolTime && time(report, "stateUpdated") == Double(old)
+                && time(report, "toolUpdated") == toolTime, "reason must be timed alone")
 
         report = try run("--state", "running")
-        try check(time(report, "stateUpdated") >= begin && time(report, "toolUpdated") == toolTime,
-                  "state must be timed alone")
+        try check(
+            time(report, "stateUpdated") >= begin && time(report, "toolUpdated") == toolTime,
+            "state must be timed alone")
         try check(report["reason"] == nil && report["reasonUpdated"] == nil, "state must clear the old reason")
 
         report = try run("--tool", "")
-        try check(report["tool"] == nil && report["toolUpdated"] == nil, "an empty value must clear the tool and its time")
+        try check(
+            report["tool"] == nil && report["toolUpdated"] == nil, "an empty value must clear the tool and its time"
+        )
 
         _ = try run("--tool", "Bash")
         report = try run("--state", "done")
         try check(report["tool"] == nil && report["toolUpdated"] == nil, "done must clear the old tool")
-        try check(report["name"] as? String == "Named" && report["goal"] as? String == "Ship"
-                    && report["parent"] as? String == "codex:" + other, "metadata must persist")
+        try check(
+            report["name"] as? String == "Named" && report["goal"] as? String == "Ship"
+                && report["parent"] as? String == "codex:" + other, "metadata must persist")
     }
 }

@@ -9,7 +9,8 @@ extension Session {
         var target = self
         var seen = Set([uid])
         while let owner = target.nativeParent, seen.insert(owner).inserted,
-              let parent = rows.first(where: { $0.uid == owner && $0.provider == provider }) {
+            let parent = rows.first(where: { $0.uid == owner && $0.provider == provider })
+        {
             target = parent
         }
         return target.cli ? target : self
@@ -26,12 +27,13 @@ enum RolloutOwner {
             proc_listpidspath(UInt32(PROC_UID_ONLY), getuid(), path, 0, $0.baseAddress, Int32(size))
         }
         guard bytes > 0, bytes < size else { return nil }
-        let matches = Set(pids.prefix(Int(bytes) / MemoryLayout<pid_t>.stride).filter { pid in
-            guard pid > 1, pid != getpid() else { return false }
-            var buffer = [CChar](repeating: 0, count: 256)
-            guard proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
-            return String(cString: buffer) == processName
-        })
+        let matches = Set(
+            pids.prefix(Int(bytes) / MemoryLayout<pid_t>.stride).filter { pid in
+                guard pid > 1, pid != getpid() else { return false }
+                var buffer = [CChar](repeating: 0, count: 256)
+                guard proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
+                return String(cString: buffer) == processName
+            })
         return matches.count == 1 ? matches.first : nil
     }
 }
@@ -43,17 +45,21 @@ enum RolloutOwner {
         return bringForward(app, title: row.title)
     }
     if row.provider == .codex, UUID(uuidString: row.id) != nil,
-       let url = URL(string: "codex://threads/" + row.id),
-       NSWorkspace.shared.open(url) {
+        let url = URL(string: "codex://threads/" + row.id),
+        NSWorkspace.shared.open(url)
+    {
         return true
     }
-    let bundle: String = row.provider == .agy ? "com.google.antigravity" : row.provider == .codex ? "com.openai.codex" : "com.anthropic.claudefordesktop"
+    let bundle: String =
+        row.provider == .agy
+        ? "com.google.antigravity" : row.provider == .codex ? "com.openai.codex" : "com.anthropic.claudefordesktop"
     let running: [NSRunningApplication] = NSRunningApplication.runningApplications(withBundleIdentifier: bundle)
     if let app = running.first(where: { !$0.isTerminated }) {
         return bringForward(app, title: row.title)
     }
     guard row.provider == .claude || row.provider == .agy,
-          let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return false }
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle)
+    else { return false }
     let config = NSWorkspace.OpenConfiguration()
     config.activates = true
     NSWorkspace.shared.openApplication(at: url, configuration: config, completionHandler: nil)

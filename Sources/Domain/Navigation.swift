@@ -1,0 +1,135 @@
+import Foundation
+
+enum TaskScope: String, CaseIterable, Identifiable {
+    case team = "Team"
+    case all = "All"
+    case live = "Live"
+    case waiting = "Waiting"
+    var id: String { rawValue }
+}
+
+// Selection state for the dashboard, kept free of views so it can be tested directly.
+struct Navigation {
+    enum Source { case branch, row }
+    struct Hover: Equatable {
+        let uid: String
+        let source: Source
+    }
+    // The serial makes every request distinct, so revealing the same task twice scrolls twice.
+    struct Jump: Equatable {
+        let uid: String
+        let serial: Int
+    }
+
+    private(set) var scope: TaskScope = .team
+    // The team the user picked, and the one shown automatically while there is no such team.
+    private var chosen: String?
+    private var adopted: String?
+    private(set) var hover: Hover?
+    private(set) var jump: Jump?
+    private(set) var pin: Session?
+    private(set) var pinSeen: Date?
+    private var serial = 0
+
+    func leads(_ rows: [Session]) -> [Session] {
+        let ids = Set(rows.compactMap(\.parent))
+        return rows.filter { ids.contains($0.uid) }
+    }
+    func lead(_ rows: [Session]) -> Session? {
+        let leads = self.leads(rows)
+        if let known = leads.first(where: { $0.uid == chosen }) ?? leads.first(where: { $0.uid == adopted }) {
+            return known
+        }
+        let waiting = Set(rows.filter(\.attention).compactMap(\.parent))
+        let running = Set(rows.filter { $0.phase == .running }.compactMap(\.parent))
+        return leads.first { waiting.contains($0.uid) }
+            ?? leads.first { $0.phase == .running || running.contains($0.uid) }
+            ?? leads.first
+    }
+    func members(_ rows: [Session]) -> [Session] {
+        guard let lead = self.lead(rows) else { return [] }
+        return rows.filter { $0.parent == lead.uid }
+    }
+    // Team is meaningless without a parent, so it falls back to All.
+    func activeScope(_ rows: [Session]) -> TaskScope {
+        scope == .team && lead(rows) == nil ? .all : scope
+    }
+    func filtered(_ rows: [Session]) -> [Session] {
+        switch activeScope(rows) {
+        case .team: return members(rows)
+        case .all: return rows
+        case .live: return rows.filter { $0.phase == .running || $0.attention }
+        case .waiting: return rows.filter { $0.attention }
+        }
+    }
+    // Only Team depends on the lead, so other lists keep their scroll position when it changes.
+    func listID(_ rows: [Session]) -> String {
+        let active = activeScope(rows)
+        return active.rawValue + (active == .team ? lead(rows)?.uid ?? "" : "")
+    }
+    func inspected(_ rows: [Session]) -> Session? {
+        guard let pin else { return nil }
+        return rows.first { $0.uid == pin.uid } ?? pin
+    }
+
+    // Keeps an automatic lead stable as phases change, without replacing the user's choice.
+    mutating func adopt(lead uid: String) { adopted = uid }
+    mutating func show(_ value: TaskScope) {
+        scope = value
+        hover = nil
+        close()
+    }
+    mutating func showTeam(of uid: String) {
+        chosen = uid
+        show(.team)
+    }
+    mutating func close() {
+        pin = nil
+        jump = nil
+    }
+    // A completed scroll must not replay when the list or popover reappears.
+    mutating func finish(_ done: Jump) { if jump == done { jump = nil } }
+
+    // Inspecting from a team counts as choosing it, so a returning lead cannot switch the list.
+    private mutating func inspect(_ row: Session, rows: [Session], seen: Date?) {
+        pin = row
+        pinSeen = seen
+        if activeScope(rows) == .team { chosen = lead(rows)?.uid }
+    }
+    // A row is already under the pointer or keyboard focus, so activating it never scrolls.
+    mutating func toggle(_ row: Session, rows: [Session], seen: Date?) {
+        let closing = pin?.uid == row.uid
+        close()
+        if !closing { inspect(row, rows: rows, seen: seen) }
+    }
+    // The diagram is replaced by the inspector and may never report the pointer leaving.
+    mutating func reveal(_ node: Session, rows: [Session], seen: Date?) {
+        hover = nil
+        close()
+        inspect(node, rows: rows, seen: seen)
+        // An unlisted target would leave a request that fires whenever its row shows up.
+        guard filtered(rows).contains(where: { $0.uid == node.uid }) else { return }
+        serial += 1
+        jump = Jump(uid: node.uid, serial: serial)
+    }
+    mutating func revealBranch(_ node: Session, rows: [Session], seen: Date?) {
+        scope = lead(rows) == nil ? .all : .team
+        reveal(node, rows: rows, seen: seen)
+    }
+    // Enter and exit can arrive out of order, so an exit only clears its own target.
+    mutating func track(_ uid: String, _ source: Source, inside: Bool) {
+        let target = Hover(uid: uid, source: source)
+        if inside { hover = target } else if hover == target { hover = nil }
+    }
+    // Keeps the pin at its last observed state, so a vanished task shows when it was last seen.
+    mutating func refresh(_ rows: [Session], at date: Date?) {
+        if let pin, let fresh = rows.first(where: { $0.uid == pin.uid }) {
+            self.pin = fresh
+            pinSeen = date
+        }
+        if let hover {
+            let visible = hover.source == .row ? filtered(rows) : lead(rows) == nil ? rows : members(rows)
+            if !visible.contains(where: { $0.uid == hover.uid }) { self.hover = nil }
+        }
+    }
+}

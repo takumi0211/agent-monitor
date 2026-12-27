@@ -1,5 +1,5 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 extension Color {
     static let ink = Color(red: 0.92, green: 0.91, blue: 0.87)
