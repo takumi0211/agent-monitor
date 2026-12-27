@@ -84,6 +84,7 @@ import SwiftUI
                     Spacer()
                     Branches(
                         parent: lead, children: members, hover: nav.hover?.uid,
+                        folded: nav.foldedBranches, fold: { nav.foldBranch($0) },
                         switchTeam: { nav.cycle($0, rows: model.treeRows) },
                         track: { nav.track($0, .branch, inside: $1) },
                         choose: revealBranch, open: reveal

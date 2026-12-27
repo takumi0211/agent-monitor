@@ -59,6 +59,7 @@ struct TaskRow: View {
 
     private var details: String {
         var lines: [String] = [name, row.sourceLabel + " · " + row.phase.label]
+        if !model.caption(row).isEmpty { lines.append(model.caption(row)) }
         if let name = row.model { lines.append("Model · " + name) }
         if row.title != name { lines.append(row.title) }
         if !model.goal(row).isEmpty { lines.append(model.goal(row)) }
@@ -117,7 +118,6 @@ struct TaskRow: View {
                 .padding(.trailing, count > 0 ? 2 : 10)
                 .frame(maxWidth: .infinity)
                 .frame(height: context || model.caption(row).isEmpty ? 53.25 : 71.25)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.ink.opacity(hovered ? 0.06 : 0)))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

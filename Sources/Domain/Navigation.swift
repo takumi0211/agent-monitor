@@ -33,6 +33,14 @@ struct Navigation {
     private var serial = 0
     private(set) var folded = Set<String>()
 
+    // Keep the diagram independent of the right-hand outline.
+    private(set) var foldedBranches = Set<String>()
+
+    mutating func foldBranch(_ uid: String) {
+        if !foldedBranches.insert(uid).inserted { foldedBranches.remove(uid) }
+        if hover?.source == .branch { hover = nil }
+    }
+
     mutating func fold(_ uid: String) {
         if !folded.insert(uid).inserted { folded.remove(uid) }
         hover = nil
@@ -47,7 +55,7 @@ struct Navigation {
 
     mutating func cycle(_ offset: Int, rows: [Session]) {
         let tree = TaskTree(rows)
-        let teams = tree.entries().filter { $0.depth == 0 && $0.count > 0 }
+        let teams = tree.entries().filter { $0.depth == 0 && $0.count > 0 }.sorted { $0.uid < $1.uid }
         guard teams.count > 1, let current = lead(rows) else { return }
         let top = tree.ancestors(current.uid).last ?? current.uid
         let i = teams.firstIndex { $0.uid == top } ?? 0
@@ -69,7 +77,7 @@ struct Navigation {
     }
 
     func leads(_ rows: [Session]) -> [Session] {
-        let ids = Set(rows.compactMap(\.parent))
+        let ids = Set(TaskTree(rows).children.keys)
         return rows.filter { ids.contains($0.uid) }
     }
     func lead(_ rows: [Session]) -> Session? {
@@ -172,6 +180,7 @@ struct Navigation {
     // Keeps the pin at its last observed state, so a vanished task shows when it was last seen.
     mutating func refresh(_ rows: [Session], at date: Date?) {
         folded.formIntersection(rows.map(\.uid))
+        foldedBranches.formIntersection(rows.compactMap(\.parent))
         if let pin, let fresh = rows.first(where: { $0.uid == pin.uid }) {
             self.pin = fresh
             pinSeen = date

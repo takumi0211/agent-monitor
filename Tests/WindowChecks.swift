@@ -69,6 +69,9 @@ import SwiftUI
         // Coordinates in the fixed 748 x 514 panel. Events stay inside this test process.
         capture("before")
         precondition(scrollY() == 0)
+        click(window, NSPoint(x: 219, y: 514 - 235))
+        capture("diagram-folded")
+        click(window, NSPoint(x: 219, y: 514 - 235))
         // Collapse the parent. Its diagram must stay interactive and reveal nested rows.
         click(window, NSPoint(x: 399, y: 514 - 97))
         capture("folded")

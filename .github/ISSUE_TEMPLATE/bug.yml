@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a missing task, incorrect status or interface problem.
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the macOS version, Agent version or commit, and provider (desktop or CLI).
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Use fictional task names and sample data. Include what you expected and what happened.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed private logs, real prompts, session IDs and account details.
+          required: true

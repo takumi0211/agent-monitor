@@ -16,10 +16,13 @@ struct Branches: View {
     let parent: Session?
     let children: [Session]
     let hover: String?
+    let folded: Set<String>
+    let fold: (String) -> Void
     let switchTeam: (Int) -> Void
     let track: (String, Bool) -> Void
     let choose: (Session) -> Void
     let open: (Session) -> Void
+    @FocusState private var focused: String?
     @EnvironmentObject var model: Monitor
     @Environment(\.accessibilityReduceMotion) var reduced
 
@@ -29,7 +32,7 @@ struct Branches: View {
         var root = CGPoint(x: 170, y: 54)
     }
 
-    private func layout() -> Layout {
+    private func layout(visible: Set<String>) -> Layout {
         let all = parent == nil ? model.rows : children
         let direct = parent == nil ? all : all.filter { $0.parent == parent?.uid }
         let byParent = Dictionary(grouping: children, by: { $0.parent ?? "" })
@@ -47,7 +50,8 @@ struct Branches: View {
         var budget = 12 - roots.count
         var groups = [[Session]]()
         for node in roots {
-            let group = Array((byParent[node.uid] ?? []).prefix(budget + 1))
+            let group = Array(
+                (byParent[node.uid] ?? []).lazy.filter { visible.contains($0.uid) }.prefix(budget + 1))
             budget -= max(0, group.count - 1)
             groups.append(group)
         }
@@ -98,27 +102,49 @@ struct Branches: View {
         }.buttonStyle(.plain).help(label).accessibilityLabel(label)
     }
 
+    private func disclosure(_ row: Session, hidden: Bool, count: Int, waiting: Int) -> some View {
+        let label = (hidden ? "Expand " : "Collapse ") + model.name(row)
+        return Button {
+            withAnimation(reduced ? nil : .easeOut(duration: 0.16)) { fold(row.uid) }
+        } label: {
+            Image(systemName: hidden ? "plus" : "minus")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(waiting > 0 ? Color.orange : Color.ink)
+                .frame(width: 15, height: 15)
+                .background(Circle().fill(Color(red: 0.16, green: 0.16, blue: 0.15)))
+                .overlay(Circle().strokeBorder(Color.accentInk.opacity(0.45)))
+                .frame(width: 19, height: 19).contentShape(Circle())
+        }.buttonStyle(.plain).help(label + " · \(count) tasks · \(waiting) waiting")
+            .accessibilityLabel(label).accessibilityValue("\(count) tasks, \(waiting) waiting")
+    }
+
     var body: some View {
-        let plot = layout()
-        let shown = plot.nodes
-        let multiple = TaskTree(model.treeRows).entries().filter { $0.depth == 0 && $0.count > 0 }.count > 1
-        let hovered = shown.first { $0.uid == hover }
-        let roster = parent == nil ? model.rows : children
+        let tree = TaskTree(model.treeRows, context: Set(model.contextRows.map(\.uid)))
+        let closed = parent.map { folded.contains($0.uid) } ?? false
+        let descendants = tree.entries(under: parent?.uid)
+        let groups = Dictionary(uniqueKeysWithValues: descendants.filter { $0.count > 0 }.map { ($0.uid, $0) })
+        let visible = Set(tree.entries(under: parent?.uid, folded: folded).map(\.uid))
+        let plot = layout(visible: visible)
+        let shown = closed ? [] : plot.nodes.filter { visible.contains($0.uid) }
+        let multiple = tree.entries().filter { $0.depth == 0 && $0.count > 0 }.count > 1
+        let hovered = shown.first { $0.uid == (hover ?? focused) }
+        let roster = descendants.filter { !$0.context }.map(\.row)
         let current = hovered ?? parent ?? roster.first
         let visibleIDs = Set(shown.map(\.uid))
-        let overflow = roster.filter { !visibleIDs.contains($0.uid) }
+        let overflow = roster.filter { visible.contains($0.uid) && !visibleIDs.contains($0.uid) }
         return VStack(spacing: 0) {
             HStack {
                 Text(parent == nil ? "SESSIONS" : "TEAM TREE").tracking(1.5)
                 Spacer()
                 Text(summary(roster))
-                if !overflow.isEmpty {
+                if !closed && !overflow.isEmpty {
                     Menu {
                         ForEach(overflow, id: \.uid) { node in
                             Button(model.name(node) + " · " + node.phase.label) { choose(node) }
                         }
                     } label: {
-                        Text("+\(overflow.count)").foregroundStyle(Color.accentInk)
+                        Text("+\(overflow.count)").foregroundStyle(
+                            overflow.contains(where: \.attention) ? Color.orange : Color.accentInk)
                     }
                     .menuStyle(.borderlessButton).fixedSize().help("Other agents")
                 }
@@ -159,12 +185,7 @@ struct Branches: View {
                     Rectangle().fill(Color.accentInk.opacity(0.46)).frame(width: 1, height: plot.root.y - 21)
                         .position(x: 170, y: (plot.root.y + 21) / 2).accessibilityHidden(true)
                 }
-                HStack(spacing: 5) {
-                    Image(systemName: "laptopcomputer").font(.system(size: 15, weight: .medium))
-                    Text("You").font(.system(size: 11, weight: .medium))
-                }.foregroundStyle(Color.ink)
-                    .help("You · MacBook").accessibilityElement(children: .combine)
-                    .position(x: 170, y: parent == nil ? plot.root.y : 12)
+                MacOwner().position(x: 170, y: parent == nil ? plot.root.y : 13)
                 if let parent {
                     Button {
                         open(parent)
@@ -179,12 +200,39 @@ struct Branches: View {
                         .accessibilityLabel("Lead, " + spoken(parent))
                         .accessibilityHint("Shows details")
                 }
+                if let parent, !roster.isEmpty {
+                    disclosure(
+                        parent, hidden: closed, count: roster.count, waiting: roster.filter(\.attention).count
+                    )
+                    .position(x: plot.root.x + 27, y: plot.root.y)
+                    if closed {
+                        Button {
+                            fold(parent.uid)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "point.3.connected.trianglepath.dotted")
+                                Text("\(roster.count) hidden")
+                                let waits = roster.filter(\.attention).count
+                                if waits > 0 { Text("· \(waits) waiting").foregroundStyle(Color.orange) }
+                            }.font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentInk)
+                                .padding(.horizontal, 12).frame(height: 26).background(
+                                    Capsule().fill(Color.ink.opacity(0.055)))
+                        }.buttonStyle(.plain).position(x: 170, y: 103).accessibilityHint("Expands the team")
+                    }
+                }
                 if multiple {
-                    arrow(-1).position(x: 29, y: plot.root.y)
-                    arrow(1).position(x: 311, y: plot.root.y)
+                    arrow(-1).position(x: 29, y: 22)
+                    arrow(1).position(x: 311, y: 22)
                 }
                 ForEach(shown, id: \.uid) { node in
-                    leaf(node, detailed: shown.count <= 9).position(plot.points[node.uid] ?? plot.root)
+                    let location = plot.points[node.uid] ?? plot.root
+                    leaf(node, detailed: plot.nodes.count <= 9).position(location)
+                    if let group = groups[node.uid], node.parent == parent?.uid {
+                        disclosure(
+                            node, hidden: folded.contains(node.uid), count: group.count, waiting: group.waiting
+                        )
+                        .position(x: location.x + 11, y: location.y + 11)
+                    }
                 }
             }.frame(width: 340, height: 136)
             VStack(spacing: 4) {
@@ -212,7 +260,7 @@ struct Branches: View {
     }
 
     private func leaf(_ node: Session, detailed: Bool) -> some View {
-        let selected = hover == node.uid
+        let selected = (hover ?? focused) == node.uid
         let size: CGFloat = detailed ? 26 : 19
         let mark: CGFloat = detailed ? 16 : 12
         return Button {
@@ -235,6 +283,7 @@ struct Branches: View {
                 .shadow(color: node.signal.opacity(selected ? 0.48 : node.phase == .running ? 0.16 : 0), radius: 5)
                 .frame(width: detailed ? 29 : 22, height: detailed ? 30 : 24).contentShape(Circle())
         }.buttonStyle(.plain)
+            .focused($focused, equals: node.uid)
             .onHover { track(node.uid, $0) }
             .onDisappear { track(node.uid, false) }
             .help(
@@ -244,5 +293,25 @@ struct Branches: View {
             )
             .accessibilityLabel(spoken(node))
             .accessibilityHint("Shows details")
+    }
+}
+
+/// The user sits above the running threads and does not contribute to task totals.
+private struct MacOwner: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 3).fill(Color(white: 0.11))
+                RoundedRectangle(cornerRadius: 3).strokeBorder(Color.ink.opacity(0.66), lineWidth: 1.2)
+                Image(systemName: "apple.logo").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.ink)
+            }.frame(width: 29, height: 19)
+            Capsule().fill(Color.ink).frame(width: 35, height: 1.5)
+        }
+        .overlay(alignment: .trailing) {
+            Text("You").font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted).offset(x: 26)
+        }
+        .shadow(color: Color.accentInk.opacity(0.16), radius: 5)
+        .accessibilityElement(children: .ignore).accessibilityLabel("You · MacBook")
+        .help("You · MacBook")
     }
 }

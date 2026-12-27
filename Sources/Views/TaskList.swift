@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct TaskList: View {
+    @EnvironmentObject private var model: Monitor
     let entries: [TaskTree.Entry]
     let selected: String?
     let fold: (String) -> Void
@@ -59,7 +60,9 @@ struct TaskList: View {
                                                 .font(.system(size: 10, weight: .semibold))
                                                 .frame(width: 26, height: 40).contentShape(Rectangle())
                                         }.buttonStyle(.plain).foregroundStyle(Color.accentInk)
-                                            .accessibilityLabel(entry.folded ? "Expand group" : "Collapse group")
+                                            .accessibilityLabel(
+                                                (entry.folded ? "Expand " : "Collapse ") + model.name(row)
+                                            )
                                             .accessibilityValue("\(entry.count) tasks, \(entry.waiting) waiting")
                                     }
                                 }
@@ -84,7 +87,7 @@ struct TaskList: View {
                             .onHover { track(row.uid, $0) }
                             .onDisappear { track(row.uid, false) }
                             .accessibilityHint(entry.depth > 0 ? "Subagent level \(entry.depth)" : "")
-                            .accessibilityAddTraits(pinned == row.uid ? .isSelected : [])
+                            .accessibilityAddTraits(pinned == row.uid || selected == row.uid ? .isSelected : [])
                             if row.uid != entries.last?.uid { divider }
                         }.id(row.uid)
                     }

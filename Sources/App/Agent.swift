@@ -115,6 +115,7 @@ import SwiftUI
                 alert.messageText = "Luna summaries を有効にしますか？"
                 alert.informativeText =
                     "タスク名・依頼の抜粋・ツール名を Codex CLI 経由で GPT-6-Luna に送信します。機密情報が含まれる場合があります。利用枠を消費します。"
+                if model.includeAll { alert.informativeText += "\n保存済みの設定で、履歴・目標設定済みのタスク・CLIの依頼も送信対象に含まれます。" }
                 alert.addButton(withTitle: "有効にする")
                 alert.addButton(withTitle: "キャンセル")
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
