@@ -13,6 +13,7 @@ echo "$*" >> "$TRACE"
 SH
 cat > "$scratch/claude" <<'SH'
 #!/bin/bash
+[ -z "${CODEX_THREAD_ID:-}${CLAUDE_CODE_SESSION_ID:-}" ] || exit 90
 [ "$1" = --session-id ] && grep -q -- "--id $2" "$TRACE" || exit 91
 echo "hello"
 SH
@@ -44,3 +45,16 @@ if agent-run --from codex codex exec resume old 2>/dev/null; then exit 1; fi
 if agent-run --from codex agy --continue -p test 2>/dev/null; then exit 1; fi
 test "$(wc -l < "$TRACE")" -eq 10
 echo "Launcher protocol, parent validation and all nine provider pairs OK"
+export CLAUDE_CODE_SESSION_ID="$ID"
+test "$(agent-run --identify claude)" = "claude:$ID"
+test "$(agent-run --identify codex)" = "codex:$CODEX_THREAD_ID"
+if CLAUDE_CODE_SESSION_ID=bad agent-run --from claude claude -p test 2>/dev/null; then exit 1; fi
+agent-run --from claude claude -p nested >/dev/null
+tail -1 "$TRACE" | grep -q -- "--parent claude:$ID"
+# A malformed or missing session event must not turn a completed action into a retry.
+printf '#!/bin/bash\necho "unstructured output"\n' > "$scratch/agy"
+agent-run --from codex agy -p sample > out 2> warning
+grep -q "No confirmed" warning
+grep -qx "unstructured output" out
+test "$(wc -l < "$TRACE")" -eq 11
+echo "Nested identity, unknown output and inherited parent checks OK"

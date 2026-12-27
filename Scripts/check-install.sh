@@ -23,6 +23,7 @@ if swift Scripts/Install.swift "$dest" "$scratch/unrelated" 2>/dev/null; then
     exit 1
 fi
 report="$dest/Contents/MacOS/agent-report"
+bash Tests/LauncherChecks.sh "$dest/Contents/MacOS/agent-run"
 "$report" --help | grep '^Usage:'
 if "$report" --provider claude --id 11111111-1111-1111-1111-111111111111 --state bad 2>"$scratch/error"; then
     echo "CLI accepted an invalid state" >&2

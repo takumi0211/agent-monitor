@@ -11,6 +11,7 @@ Agent runs on macOS 15 or later. The app and the report tool build with the Swif
 | `Sources/Providers` | Read-only provider adapters and report reconciliation |
 | `Sources/Summaries` | Input filtering, scheduling, CLI invocation and response validation |
 | `Sources/Views` | SwiftUI presentation and accessibility |
+| `Run` | Parent identification, child launch and provider output parsing |
 | `Report` | The standalone local reporting command |
 | `Tests` | Synthetic provider histories, CLI checks, model and window tests |
 | `Scripts` | App bundle replacement and upgrade checks |
@@ -21,9 +22,13 @@ Agent runs on macOS 15 or later. The app and the report tool build with the Swif
 2. Run `bash test.sh`. The default suite uses synthetic data, a temporary report directory and isolated settings. It does not run a model. A failing assertion stops the suite.
 3. For visual changes, run `bash test.sh --ui` in an unlocked desktop session. It opens a temporary window, sends events inside that process and saves sample screenshots in `build/qa-*.png`. Check the layout at normal size. For provider changes, `bash test.sh --local` also reads local session records and prints aggregate checks. Never attach private logs to an issue.
 4. Run `bash build.sh` followed by `bash Scripts/check-install.sh`. A clean checkout should pass both. Keep the bundle identifier stable to preserve existing preferences.
-5. Check `git diff --check`. Use `xcrun swift-format format -i -r Sources Report Tests Scripts` when formatting Swift sources. Keep unrelated reformatting out of focused fixes.
+5. Check `git diff --check`. Use `xcrun swift-format format -i -r Sources Report Run Tests Scripts` when formatting Swift sources. Keep unrelated reformatting out of focused fixes.
 
 The optional `bash test.sh --live` sends two fictional tasks to the configured Codex CLI. It requires model access and consumes quota. Use it only when testing that integration. Never enable it in CI.
+
+## Launcher tests
+
+`bash test.sh` builds the launcher and runs `Tests/LauncherChecks.sh` with isolated fake providers and a fake report sink. The nine explicit parent/child combinations exercise protocol handling. These checks do not establish support for every desktop shell. Verify that nested launches keep their immediate parent, that malformed output never triggers a retry, and that caller IDs are removed before starting a new worker.
 
 ## Review checklist
 

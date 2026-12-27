@@ -3,6 +3,7 @@ import Foundation
 
 let usage = """
     Usage: agent-run (--from codex|claude|agy | --parent provider:UUID) CHILD [options]
+      agent-run --identify codex|claude|agy
       claude -p ...          fresh session, accepts an optional --session-id
       agy -p ...             JSON output
       codex exec ...         JSON event stream
@@ -14,6 +15,11 @@ func fail(_ message: String, _ code: Int32 = 64) -> Never {
 var args = Array(CommandLine.arguments.dropFirst())
 if args == ["--help"] {
     print(usage)
+    exit(0)
+}
+if args.count == 2, args[0] == "--identify" {
+    guard let key = Parent.resolve(args[1]) else { fail("No verified session") }
+    print(key)
     exit(0)
 }
 guard args.count >= 4, ["--from", "--parent"].contains(args[0]) else { fail(usage) }
@@ -72,23 +78,28 @@ default: fail(usage)
 let child = Process()
 child.executableURL = URL(fileURLWithPath: "/usr/bin/env")
 child.arguments = [provider] + args
+// The durable report owns this edge. Do not infer a grandparent from inherited CLI variables.
+var environment = ProcessInfo.processInfo.environment
+environment["CODEX_THREAD_ID"] = nil
+environment["CLAUDE_CODE_SESSION_ID"] = nil
+child.environment = environment
 let pipe = Pipe()
 if !linked { child.standardOutput = pipe }
 do { try child.run() } catch { fail("Could not start " + provider, 69) }
 let handlers = relaySignals(to: child)
 if !linked {
     var output = SessionOutput(provider)
-    if provider == "agy" {
-        for _ in 0..<20 where child.isRunning {
+    let stream = pipe.fileHandleForReading
+    var descriptor = pollfd(fd: stream.fileDescriptor, events: Int16(POLLIN), revents: 0)
+    while true {
+        if provider == "agy", !linked, child.isRunning {
             if let id = Presence.conversation(child.processIdentifier) {
                 linked = link(id)
-                break
+            } else if poll(&descriptor, 1, 250) == 0 {
+                continue
             }
-            usleep(50000)
         }
-    }
-    while true {
-        let chunk = pipe.fileHandleForReading.availableData
+        let chunk = stream.availableData
         if chunk.isEmpty { break }
         FileHandle.standardOutput.write(chunk)
         if !linked, let id = output.receive(chunk) { linked = link(id) }

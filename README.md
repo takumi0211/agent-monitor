@@ -53,6 +53,10 @@ The menu bar normally counts running tasks. **!** switches the count to tasks wa
 - **Fold a branch.** Use **−** and **+** in the diagram or the chevron in the list. The two views fold independently. **+N** opens [additional tasks](docs/reference.md#diagram-limits).
 - **Set a goal.** Right-click a task to edit its goal or give a subtask a local name. Rename titled parent threads in the source app. **Use automatic summary** clears both local overrides.
 
+## Keep CLI workers under the right thread
+
+Use [the bundled launcher](docs/delegation.md) for new cross-app workers. It records parent and child IDs even when the menu bar app is closed. The guide includes setup for Codex, Claude Code and Antigravity, plus limits for desktop sessions.
+
 ## Privacy and summaries
 
 Monitoring reads local session records and infers status. Delayed writes and missing events can affect the results. Agent cannot approve requests.
