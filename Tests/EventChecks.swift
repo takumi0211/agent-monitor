@@ -468,6 +468,27 @@ struct EventChecks {
         expect("open call 61 min", try codex([start, call(3660, "a")], quiet: 3660)?.phase, .unknown)
     }
 
+    static func manyThreads() throws {
+        let (base, _) = try codexHome([event(20, "task_started")])
+        var db: OpaquePointer?
+        defer { sqlite3_close(db) }
+        let path = base.appendingPathComponent("state_5.sqlite").path
+        precondition(sqlite3_open(path, &db) == SQLITE_OK)
+        precondition(
+            sqlite3_exec(db, "ALTER TABLE threads ADD COLUMN model TEXT DEFAULT 'gpt-test'", nil, nil, nil)
+                == SQLITE_OK)
+        for i in 0..<69 {
+            let sql = """
+                INSERT INTO threads SELECT 'extra-\(i)',rollout_path,name,title,cwd,updated_at,
+                    created_at,agent_path,source,archived,model FROM threads WHERE id='C'
+                """
+            precondition(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        }
+        let rows = readCodex(now: now, base: base)
+        expect("70 recent sessions survive the old 64-thread boundary", rows.count, 70)
+        expect("every model read", rows.filter { $0.model == "gpt-test" }.count, 70)
+    }
+
     static func run() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         try claudeChildren()
@@ -480,6 +501,7 @@ struct EventChecks {
         try codexTail()
         try codexSpawned()
         try codexQuiet()
+        try manyThreads()
         print(failures == 0 ? "PASS" : "FAILED \(failures) checks")
         if failures > 0 {
             try? FileManager.default.removeItem(at: root)

@@ -21,7 +21,8 @@ struct Navigation {
         let serial: Int
     }
 
-    private(set) var scope: TaskScope = .team
+    private(set) var scope: TaskScope
+    init(initialScope: TaskScope = .team) { scope = initialScope }
     // The team the user picked, and the one shown automatically while there is no such team.
     private var chosen: String?
     private var adopted: String?

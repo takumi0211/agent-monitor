@@ -23,7 +23,7 @@ Click the circular icon in the menu bar. Quit any running copy before replacing 
 
 ## Find tasks that need attention
 
-The menu bar shows the number of running tasks. When a task needs input or approval, the icon changes to **!** and the number shows how many tasks are waiting. Review and approve requests in the original app.
+The list opens on **All** so unrelated agents remain visible alongside the current team. Model names appear when available. The menu bar shows the number of running tasks. When a task needs input or approval, the icon changes to **!** and the number shows how many tasks are waiting. Review and approve requests in the original app.
 
 | View | What it shows |
 | --- | --- |
@@ -42,9 +42,11 @@ Right-click a task and choose **Edit name & goal** to override either field. Onl
 
 Agent reads recent activity from local records. It generally covers the last 24 hours.
 
-- **Claude Code** uses `~/.claude/sessions` and `~/.claude/projects`. Native subagent detection covers direct children with metadata. A child with an open tool call may appear active for up to ten minutes without fresh output.
-- **Codex** uses `~/.codex/state_5.sqlite` and `~/.codex/sessions` and tracks up to 64 threads. An open tool call can keep a task active for up to an hour. An approval without a matching ID may remain visible until the turn ends.
+- **Claude Code** uses `~/.claude/sessions` and `~/.claude/projects`. Live sessions stay in All even if their last turn was more than a day ago. Native subagent detection covers direct children with metadata. A child with an open tool call may appear active for up to ten minutes without fresh output.
+- **Codex** uses `~/.codex/state_5.sqlite` and `~/.codex/sessions` and reads unarchived threads updated in the last 24 hours plus the three most recent threads. An open tool call can keep a task active for up to an hour. An approval without a matching ID may remain visible until the turn ends.
 - **Antigravity** reads the Desktop and CLI indexes under `~/.gemini` in read-only mode. It includes recent conversations and the latest three per store, deduplicates conversation IDs, and combines both sources in Activity. Waiting flags can remain active for up to 24 hours. If an index read fails, Agent displays a warning and retains the last available results. Tool names, waiting reasons, and the originating terminal may be unavailable.
+
+An Antigravity CLI print job can start before its index entry exists. Agent checks for an open conversation presence file held by the current user's `agy` process. It merges the live job with the index by conversation ID. An old lock file alone never counts as activity. Agent reads local process arguments to identify print mode and model flags for supported CLIs. It does not store command lines or send them to the summarizer. Tasks that have only a process record are excluded from summaries. Unindexed jobs without an identifiable open presence file can be missed.
 
 **Output / min** estimates output tokens from running tasks over the last 60 seconds. The ≥ symbol indicates partial coverage. A dash means the count is unknown. **Activity** combines overlapping intervals per provider over the last hour and can include waiting time. Antigravity estimates rely on step metadata.
 

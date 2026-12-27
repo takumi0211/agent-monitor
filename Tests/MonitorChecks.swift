@@ -52,6 +52,27 @@ enum MonitorChecks {
                     end: now.addingTimeInterval(Double($0.upperBound)))
             }, endingAt: now)
         precondition(clipped.map(\.duration) == [900, 30])
+        let cli = LiveCLI(
+            pid: 99, started: now.addingTimeInterval(-30),
+            model: "gemini-4-neon-xhigh", printing: true, conversation: UUID().uuidString)
+        let live = LiveCLI.overlay([first], agy: [cli], now: now)
+        let secondCLI = LiveCLI(
+            pid: 100, started: now, model: cli.model, printing: true, conversation: UUID().uuidString)
+        let pair = LiveCLI.overlay([], agy: [cli, secondCLI], now: now)
+        precondition(pair.count == 2 && Set(pair.map(\.id)).count == 2)
+        let neon = live.last!
+        precondition(live.count == 2 && neon.displayModel == "Neon")
+        precondition(neon.phase == .running && neon.pid == cli.pid && neon.indexPending)
+        precondition(!Luna.wants(neon, prior: nil, launched: now, now: now))
+        var indexed = neon
+        indexed.indexPending = false
+        indexed.phase = .waiting
+        let merged = LiveCLI.overlay([indexed], agy: [cli], now: now)
+        precondition(merged.count == 1 && merged.first?.phase == .waiting)
+        precondition(LiveCLI.overlay([], agy: [], now: now).isEmpty)
+        let terminal = LiveCLI(pid: 98, started: now, model: nil, printing: false, conversation: cli.conversation)
+        precondition(LiveCLI.overlay([], agy: [terminal], now: now).isEmpty)
+        precondition(Navigation(initialScope: .all).filtered(live).count == 2)
         try ownerLookup()
         print("Monitor / persistence / routing / activity OK")
     }

@@ -14,6 +14,7 @@ private struct ClaudeLog {
     var ai: String?
     var cwd: String?
     var cli = true
+    var model: String?
     var requestText = ""
     var recentTools: [String] = []
     var tools = [String: (name: String, opened: Date)]()
@@ -86,6 +87,7 @@ private struct ClaudeLog {
                     metaStart = nil
                 }
             } else if kind == "assistant" {
+                if let name = message?["model"] as? String, !name.hasPrefix("<") { model = String(name.prefix(80)) }
                 for block in message?["content"] as? [ClaudeJSON] ?? [] {
                     if block["type"] as? String == "tool_use", let id = block["id"] as? String,
                         let name = block["name"] as? String
@@ -311,7 +313,7 @@ final class ClaudeReader: @unchecked Sendable {
             }
             let active = phase == .running || phase == .approval || phase == .waiting
             // Idle process heartbeats are not completion events.
-            let heartbeat = date("statusUpdatedAt") ?? date("updatedAt") ?? .distantPast
+            let heartbeat = date("statusUpdatedAt") ?? date("updatedAt") ?? starts[id] ?? .distantPast
             let updated = active ? max(log.end ?? .distantPast, heartbeat) : (log.end ?? heartbeat)
             guard updated != .distantPast else { continue }
             let cwd = d?["cwd"] as? String ?? log.cwd
@@ -335,7 +337,8 @@ final class ClaudeReader: @unchecked Sendable {
                     intervals: spans, pid: d?["pid"] as? Int32, cwd: cwd,
                     note: d == nil ? "Claude Code · Local history" : "Claude Code · Session status",
                     cli: (d?["entrypoint"] as? String).map { $0 != "claude-desktop" } ?? log.cli,
-                    tool: active ? tools.first : nil, recentTools: log.recentTools, request: log.requestText))
+                    tool: active ? tools.first : nil, recentTools: log.recentTools, request: log.requestText,
+                    model: log.model))
         }
         let parents = Dictionary(output.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for file in files {
@@ -345,7 +348,7 @@ final class ClaudeReader: @unchecked Sendable {
         }
         return output.sorted { $0.updated > $1.updated }.enumerated().compactMap { i, item in
             let active = item.phase == .running || item.phase == .waiting || item.phase == .approval
-            return i < 3 || item.updated >= cutoff || active ? item : nil
+            return i < 3 || item.updated >= cutoff || active || item.pid != nil ? item : nil
         }
     }
 
@@ -394,7 +397,7 @@ final class ClaudeReader: @unchecked Sendable {
                     tokens: tokens.isEmpty ? nil : tokens.reduce(0) { $0 + $1.1 },
                     intervals: intervals, pid: owner.pid, cwd: owner.cwd, note: "Subagent", cli: owner.cli,
                     parent: Provider.claude.rawValue + owner.id, tool: phase == .running ? tools.first : nil,
-                    recentTools: child.recentTools, request: child.requestText))
+                    recentTools: child.recentTools, request: child.requestText, model: child.model))
         }
         return output
     }

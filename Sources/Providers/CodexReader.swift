@@ -294,10 +294,12 @@ final class CodexReader: @unchecked Sendable {
                 == SQLITE_OK
         else { return stale() }
         sqlite3_busy_timeout(db, 60)
+        let hasModel =
+            sqlite3_table_column_metadata(db, nil, "threads", "model", nil, nil, nil, nil, nil) == SQLITE_OK
         let sql = """
             SELECT id,rollout_path,coalesce(nullif(name,''),nullif(title,''),''),cwd,updated_at,
-                   created_at,agent_path,source
-            FROM threads WHERE archived=0 ORDER BY updated_at DESC LIMIT 64
+                   created_at,agent_path,source,\(hasModel ? "model" : "NULL")
+            FROM threads WHERE archived=0 ORDER BY updated_at DESC
             """
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
@@ -371,7 +373,8 @@ final class CodexReader: @unchecked Sendable {
                     updated: stamp, tokens: tokens, intervals: intervals, cwd: cwd,
                     note: note, cli: field(7) == "cli", parent: parent,
                     tool: activePhases.contains(phase) ? log.tool : nil, recentTools: log.recentTools,
-                    request: log.requestText, rolloutPath: field(7) == "cli" ? path : nil))
+                    request: log.requestText, rolloutPath: field(7) == "cli" ? path : nil,
+                    model: field(8).isEmpty ? nil : String(field(8).prefix(80))))
         }
         let ids = Set(result.map(\.id))
         cache = cache.filter { ids.contains($0.key) }

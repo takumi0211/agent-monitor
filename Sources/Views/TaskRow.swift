@@ -64,6 +64,7 @@ struct TaskRow: View {
 
     private var details: String {
         var lines: [String] = [name, row.sourceLabel + " · " + row.phase.label]
+        if let name = row.model { lines.append("Model · " + name) }
         if !model.goal(row).isEmpty { lines.append(model.goal(row)) }
         if let tool = row.tool { lines.append("Tool · " + tool) }
         if let started = row.started {
@@ -84,11 +85,11 @@ struct TaskRow: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(name).font(.system(size: 12, weight: .medium)).foregroundColor(Color.ink)
                     HStack(spacing: 5) {
-                        Text(row.sourceLabel).foregroundColor(Color.muted)
+                        Text(row.displayModel).foregroundColor(Color.muted).truncationMode(.tail)
                         Circle().fill(tint).frame(width: 4, height: 4)
-                        Text(row.phase.label).foregroundColor(tint)
+                        Text(row.phase.label).foregroundColor(tint).layoutPriority(2)
                         if let tool = row.tool, row.attention || hovered {
-                            Text("· " + tool).foregroundStyle(Color.muted)
+                            Text("· " + tool).foregroundStyle(Color.muted).layoutPriority(1)
                         }
                     }
                     .font(.system(size: 10))

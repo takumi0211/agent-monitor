@@ -108,7 +108,7 @@ enum Luna {
     }
 
     static func wants(_ row: Session, prior: Brief?, launched: Date, now: Date) -> Bool {
-        guard row.phase != .unknown, !row.request.isEmpty || !row.title.isEmpty,
+        guard !row.indexPending, row.phase != .unknown, !row.request.isEmpty || !row.title.isEmpty,
             row.phase == .running || row.attention || row.updated >= launched,
             !fingerprint(row).isEmpty
         else { return false }

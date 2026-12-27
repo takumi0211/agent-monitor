@@ -31,6 +31,18 @@ struct Session: Identifiable, Hashable {
     // Native routing metadata is independent of editable report links.
     var nativeParent: String?
     var rolloutPath: String?
+    var model: String?
+    var indexPending = false
+    var displayModel: String {
+        guard let model else { return sourceLabel }
+        if model.hasPrefix("gemini-4-neon") { return "Neon" }
+        if model.hasPrefix("claude-opus-") {
+            return "Opus " + model.dropFirst(12).replacingOccurrences(of: "-", with: ".")
+        }
+        if model == "fable" { return "Fable" }
+        if model.hasPrefix("gpt-") { return "GPT-" + model.dropFirst(4) }
+        return model
+    }
     var sourceLabel: String {
         provider == .agy ? (cli ? "Antigravity CLI" : "Antigravity Desktop") : provider.rawValue
     }

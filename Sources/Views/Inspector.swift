@@ -50,6 +50,7 @@ import SwiftUI
                 Text(lastSeen == nil ? row.phase.label : "No longer listed · last \(row.phase.label)")
                     .foregroundStyle(Color.ink)
                 Text("· \(row.sourceLabel)").foregroundStyle(Color.muted)
+                if let model = row.model { Text(model).foregroundStyle(Color.accentInk).lineLimit(1).help(model) }
             }
             .font(.system(size: 11))
             .padding(.top, 5)
@@ -102,6 +103,7 @@ import SwiftUI
             result.append(Field(label: "Lead", value: model.name(owner)))
         }
         if let lastSeen { result.append(Field(label: "Last seen", value: time(lastSeen))) }
+        if row.indexPending { result.append(Field(label: "Source", value: "Live process · index pending")) }
         result.append(Field(label: "Elapsed", value: elapsed))
         if let start = row.started { result.append(Field(label: "Started", value: time(start))) }
         result.append(Field(label: row.phase == .done ? "Finished" : "Last event", value: time(row.updated)))

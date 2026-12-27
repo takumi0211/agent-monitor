@@ -57,7 +57,16 @@ import SwiftUI
                 button?.image = agentGlyph(waiting: alert)
                 previousAlert = alert
             }
-            button?.toolTip = "Agent · \(model.running) running · \(model.waiting) waiting"
+            let counts = Dictionary(
+                grouping: model.rows.filter { $0.phase == .running || $0.attention },
+                by: \.displayModel)
+            let summary = "Agent · \(model.running) running · \(model.waiting) waiting"
+            button?.toolTip =
+                ([summary]
+                + counts.keys.sorted().map { key in
+                    let rows = counts[key] ?? []
+                    return "\(key) · \(rows.count) active"
+                }).joined(separator: "\n")
             if capture {
                 print("running", model.running, "waiting", model.waiting)
                 for p in Provider.allCases {

@@ -3,7 +3,7 @@ import SwiftUI
 @MainActor struct Dashboard: View {
     @ObservedObject var model: Monitor
     let open: (Session) -> Void
-    @State private var nav = Navigation()
+    @State private var nav = Navigation(initialScope: .all)
     // Lives here so a draft survives its row leaving the list.
     @State private var drafts = TaskDrafts()
     @State private var showInfo = false
@@ -151,7 +151,9 @@ import SwiftUI
                     Text(model.name(lead)).lineLimit(1).font(.system(size: 12, weight: .medium))
                 }.menuStyle(.borderlessButton).fixedSize(horizontal: false, vertical: true).frame(width: 92)
             } else {
-                Text("TASKS").font(.system(size: 10, weight: .medium)).tracking(1.6).foregroundStyle(Color.muted)
+                Text("\(nav.filtered(model.rows).count) TASKS").font(.system(size: 10, weight: .medium)).tracking(
+                    1.6
+                ).foregroundStyle(Color.muted)
             }
             Spacer()
             HStack(spacing: 2) {
