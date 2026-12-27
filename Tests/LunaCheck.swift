@@ -11,7 +11,9 @@ struct LunaCheck {
             request: request)
     }
     static func brief(_ row: Session) -> Brief {
-        Brief(name: "A", goal: "Goal A", date: base, stamp: row.updated, input: Luna.fingerprint(row))
+        Brief(
+            name: "A", goal: "Goal A", date: base, stamp: row.updated, input: Luna.fingerprint(row),
+            activity: "Review tests", tools: Luna.toolNames(row))
     }
 
     static func inputs() throws {
@@ -25,6 +27,11 @@ struct LunaCheck {
         let touched = row("Request A", updated: 890)
         precondition(Luna.matches(saved, touched))
         precondition(!Luna.wants(touched, prior: saved, launched: launched, now: later))
+
+        var busy = touched
+        busy.recentTools = ["Read", "Edit"]
+        precondition(Luna.wants(busy, prior: saved, launched: launched, now: later))
+        precondition(!Luna.wants(busy, prior: saved, launched: launched, now: base.addingTimeInterval(299)))
 
         // A new request hides it at once and renews it after the minimum interval.
         let b = row("Request B", updated: 890)
@@ -306,6 +313,7 @@ struct LunaCheck {
         }
         let values = Luna.summarize(rows)
         precondition(values.count == 2)
+        precondition(values.values.allSatisfy { !($0.activity ?? "").isEmpty && !$0.name.isEmpty })
         print("Luna OK")
     }
 }

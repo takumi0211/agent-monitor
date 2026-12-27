@@ -6,10 +6,11 @@ struct SessionSnapshot {
     let rows: [Session]
     let agyUnavailable: Bool
 
-    static func read(at date: Date, links: [String: String]) -> Self {
+    static func read(at date: Date, links: [String: String], excerpts: Bool = false) -> Self {
         let agy = scanAgy(now: date)
         let indexed = readClaude(now: date) + readCodex(now: date) + agy.rows
-        let sessions = LiveCLI.overlay(indexed, agy: LiveCLI.scan(), now: date)
+        let sessions = LiveCLI.overlay(
+            indexed, agy: LiveCLI.scan(excerpts: excerpts), now: date, excerpts: excerpts)
         return Self(
             date: date, rows: reconcile(sessions, at: date, links: links),
             agyUnavailable: !agy.failed.isEmpty)

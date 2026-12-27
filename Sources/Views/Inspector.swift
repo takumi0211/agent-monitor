@@ -54,8 +54,12 @@ import SwiftUI
             }
             .font(.system(size: 11))
             .padding(.top, 5)
+            if let activity = model.validBrief(row)?.activity, !activity.isEmpty {
+                Text(activity).font(.system(size: 11)).foregroundStyle(Color.ink).lineLimit(1).help(activity)
+                    .padding(.top, 5)
+            }
             Text("GOAL").font(.system(size: 10, weight: .medium)).tracking(1.2).foregroundStyle(Color.muted)
-                .padding(.top, 18)
+                .padding(.top, 8)
             Text(goalText)
                 .font(.system(size: 12))
                 .foregroundStyle(goal.isEmpty ? Color.muted : Color.accentInk)
@@ -175,9 +179,6 @@ import SwiftUI
         return tokens.formatted() + " tok/min"
     }
     private func luna(_ now: Date) -> String {
-        // Same precedence as Monitor.goal(_:), so the source matches the goal shown.
-        if model.goals[row.uid] != nil { return "Manual goal" }
-        if row.goal != nil { return "Agent report" }
         guard let date = model.validBrief(row)?.date else { return model.enabled ? "Not yet" : "Off" }
         let age = "\(date.formatted(date: .omitted, time: .shortened)) · \(clock(now.timeIntervalSince(date))) ago"
         return model.enabled ? age : age + " · Off"

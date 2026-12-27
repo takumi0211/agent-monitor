@@ -64,6 +64,23 @@ enum MonitorChecks {
         precondition(live.count == 2 && neon.displayModel == "Neon")
         precondition(neon.phase == .running && neon.pid == cli.pid && neon.indexPending)
         precondition(!Luna.wants(neon, prior: nil, launched: now, now: now))
+        var printing = cli
+        printing.request = "Compare the two forecasts"
+        let pending = LiveCLI.overlay([], agy: [printing], now: now)[0]
+        precondition(Luna.wants(pending, prior: nil, launched: now, includeAll: true, now: now))
+        var history = child
+        history.phase = .done
+        history.updated = now.addingTimeInterval(-3600)
+        history.goal = "Keep this goal"
+        let batch = Luna.batch(
+            [pending, history], briefs: [:], goals: [pending.uid: "Manual"],
+            attempts: [:], retry: Luna.Retry(), launched: now, includeAll: true, now: now)
+        precondition(batch == [pending, history])
+        let preview = Brief(
+            name: "予測比較", goal: "差が分かる", date: now, stamp: history.updated,
+            input: Luna.fingerprint(history), activity: "二つの予測を照合する")
+        monitor.briefs = Luna.usable([history.uid: preview], rows: batch, goals: [:], includeAll: true)
+        precondition(monitor.caption(history) == preview.activity && monitor.goal(history) == history.goal)
         var indexed = neon
         indexed.indexPending = false
         indexed.phase = .waiting

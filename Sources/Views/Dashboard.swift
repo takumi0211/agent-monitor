@@ -210,6 +210,8 @@ import SwiftUI
     private var info: some View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Luna summaries", isOn: $model.enabled).toggleStyle(.switch)
+            Toggle("履歴・目標設定済みのタスク・CLIの依頼も含める", isOn: $model.includeAll)
+                .font(.system(size: 11)).disabled(!model.enabled)
             Text("初回と変化時（最短5分間隔）に、タスク名・依頼の抜粋・ツール名をCodex CLI経由でGPT-6-Lunaに送信します。利用枠を消費します。").font(.system(size: 11))
                 .foregroundStyle(Color.accentInk)
             Text(

@@ -65,6 +65,7 @@ struct TaskRow: View {
     private var details: String {
         var lines: [String] = [name, row.sourceLabel + " · " + row.phase.label]
         if let name = row.model { lines.append("Model · " + name) }
+        if row.title != name { lines.append(row.title) }
         if !model.goal(row).isEmpty { lines.append(model.goal(row)) }
         if let tool = row.tool { lines.append("Tool · " + tool) }
         if let started = row.started {
@@ -93,8 +94,8 @@ struct TaskRow: View {
                         }
                     }
                     .font(.system(size: 10))
-                    if !model.goal(row).isEmpty {
-                        Text(model.goal(row)).font(.system(size: 11)).foregroundStyle(Color.accentInk)
+                    if !model.caption(row).isEmpty {
+                        Text(model.caption(row)).font(.system(size: 11)).foregroundStyle(Color.accentInk)
                     }
                 }
                 .lineLimit(1)
@@ -108,7 +109,7 @@ struct TaskRow: View {
                 .fixedSize()
             }
             .padding(.horizontal, 10)
-            .frame(width: 340, height: model.goal(row).isEmpty ? 53.25 : 71.25)
+            .frame(width: 340, height: model.caption(row).isEmpty ? 53.25 : 71.25)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.ink.opacity(hovered ? 0.06 : 0)))
             .contentShape(Rectangle())
         }

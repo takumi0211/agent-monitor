@@ -8,11 +8,14 @@ struct Brief: Codable {
     let stamp: Date
     // Hash of the masked title and request. Missing in older caches.
     var input: String? = nil
+    var activity: String? = nil
+    var tools: String? = nil
 }
 
 enum Luna {
     struct Summary: Decodable {
         let index: Int
+        let activity: String
         let name: String
         let goal: String
     }
@@ -107,9 +110,10 @@ enum Luna {
         return row.updated <= brief.stamp
     }
 
-    static func wants(_ row: Session, prior: Brief?, launched: Date, now: Date) -> Bool {
-        guard !row.indexPending, row.phase != .unknown, !row.request.isEmpty || !row.title.isEmpty,
-            row.phase == .running || row.attention || row.updated >= launched,
+    static func wants(_ row: Session, prior: Brief?, launched: Date, includeAll: Bool = false, now: Date) -> Bool {
+        guard !row.indexPending || !row.request.isEmpty, row.phase != .unknown || includeAll,
+            !row.request.isEmpty || !row.title.isEmpty,
+            includeAll || row.phase == .running || row.attention || row.updated >= launched,
             !fingerprint(row).isEmpty
         else { return false }
         // A new turn is logged just before its request text; do not spend a call on the title alone.
@@ -119,24 +123,30 @@ enum Luna {
             return false
         }
         guard let prior else { return true }
-        return !matches(prior, row) && now.timeIntervalSince(prior.date) >= interval
+        let toolsChanged = row.phase == .running && prior.tools != nil && prior.tools != toolNames(row)
+        return (!matches(prior, row) || prior.activity == nil || toolsChanged)
+            && now.timeIntervalSince(prior.date) >= interval
     }
 
-    // Manual and reported goals make a summary unnecessary.
+    // The default scope skips manual and reported goals.
     private static func hasGoal(_ row: Session, _ goals: [String: String]) -> Bool {
         row.goal != nil || goals[row.uid] != nil
     }
 
     private static func needsSummary(
-        _ row: Session, briefs: [String: Brief], goals: [String: String], launched: Date, now: Date
+        _ row: Session, briefs: [String: Brief], goals: [String: String], launched: Date, includeAll: Bool = false,
+        now: Date
     ) -> Bool {
-        !hasGoal(row, goals) && wants(row, prior: briefs[row.uid], launched: launched, now: now)
+        (includeAll || !hasGoal(row, goals))
+            && wants(row, prior: briefs[row.uid], launched: launched, includeAll: includeAll, now: now)
     }
 
     // A task can disappear, change its request or gain a goal while the CLI is working.
-    static func usable(_ replies: [String: Brief], rows: [Session], goals: [String: String]) -> [String: Brief] {
+    static func usable(
+        _ replies: [String: Brief], rows: [Session], goals: [String: String], includeAll: Bool = false
+    ) -> [String: Brief] {
         var result = [String: Brief]()
-        for row in rows where !hasGoal(row, goals) {
+        for row in rows where includeAll || !hasGoal(row, goals) {
             if let brief = replies[row.uid], matches(brief, row) { result[row.uid] = brief }
         }
         return result
@@ -145,24 +155,28 @@ enum Luna {
     // The tasks to send now, in list order.
     static func batch(
         _ rows: [Session], briefs: [String: Brief], goals: [String: String], attempts: [String: Date],
-        retry: Retry, launched: Date, now: Date
+        retry: Retry, launched: Date, includeAll: Bool = false, now: Date
     ) -> [Session] {
         guard now >= retry.next else { return [] }
         return Array(
             rows.lazy.filter { row in
-                needsSummary(row, briefs: briefs, goals: goals, launched: launched, now: now)
+                needsSummary(
+                    row, briefs: briefs, goals: goals, launched: launched, includeAll: includeAll, now: now)
                     && retry.allows(row, last: attempts[row.uid], now: now)
             }.prefix(20))
     }
 
     // True while a task whose last attempt failed is still due for another one.
     static func retryRemains(
-        _ rows: [Session], briefs: [String: Brief], goals: [String: String], retry: Retry, launched: Date
+        _ rows: [Session], briefs: [String: Brief], goals: [String: String], retry: Retry, launched: Date,
+        includeAll: Bool = false
     ) -> Bool {
         rows.contains { row in
             // The distant date skips the timing checks: a delayed retry still remains.
             retry.pending(row)
-                && needsSummary(row, briefs: briefs, goals: goals, launched: launched, now: .distantFuture)
+                && needsSummary(
+                    row, briefs: briefs, goals: goals, launched: launched, includeAll: includeAll,
+                    now: .distantFuture)
         }
     }
 }

@@ -10,7 +10,9 @@ extension Monitor {
     // Tasks can finish, change or disappear between attempts, so this runs on every scan.
     private func refreshSummaryFailed() {
         let remains =
-            enabled && Luna.retryRemains(rows, briefs: briefs, goals: goals, retry: lunaRetry, launched: launched)
+            enabled
+            && Luna.retryRemains(
+                rows, briefs: briefs, goals: goals, retry: lunaRetry, launched: launched, includeAll: includeAll)
         if summaryFailed != remains { summaryFailed = remains }
     }
 
@@ -19,7 +21,8 @@ extension Monitor {
         guard enabled, !summarizing, !CommandLine.arguments.contains("--capture") else { return }
         let now = Date()
         let batch = Luna.batch(
-            rows, briefs: briefs, goals: goals, attempts: attempts, retry: lunaRetry, launched: launched, now: now)
+            rows, briefs: briefs, goals: goals, attempts: attempts, retry: lunaRetry, launched: launched,
+            includeAll: includeAll, now: now)
         guard !batch.isEmpty else { return }
         // Attempts older than the longest delay no longer hold anything back.
         attempts = attempts.filter { now.timeIntervalSince($0.value) < Luna.Retry.longestDelay }
@@ -35,7 +38,7 @@ extension Monitor {
                 self.lunaRetry.retainListed(listed)
                 defer { self.refreshSummaryFailed() }
                 guard self.enabled else { return }
-                let fresh = Luna.usable(summaries, rows: self.rows, goals: self.goals)
+                let fresh = Luna.usable(summaries, rows: self.rows, goals: self.goals, includeAll: self.includeAll)
                 guard !fresh.isEmpty else { return }
                 // Listed tasks keep their summary past a day; dropping it would only buy the same one again.
                 self.briefs = self.briefs.merging(fresh) { _, new in new }

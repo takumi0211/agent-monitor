@@ -85,11 +85,15 @@ extension Luna {
         (clean(row.title, cut: row.title.count >= 88), clean(row.request, cut: row.request.count >= 400))
     }
 
+    static func toolNames(_ row: Session) -> String {
+        row.recentTools.suffix(3).map { clean($0) }.joined(separator: ",")
+    }
+
     // Everything about the tasks that leaves this Mac.
     static func payload(_ rows: [Session]) -> [[String: String]] {
         rows.enumerated().map { i, row in
             let text = masked(row)
-            let tools = row.recentTools.suffix(3).map { clean($0) }.joined(separator: ",")
+            let tools = toolNames(row)
             return ["index": String(i), "title": text.title, "request": text.request, "tools": tools]
         }
     }

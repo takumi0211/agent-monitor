@@ -14,12 +14,16 @@ import Foundation
     @Published var enabled: Bool {
         didSet { settings.set(enabled, forKey: "lunaOn") }
     }
+    @Published var includeAll: Bool {
+        didSet { settings.set(includeAll, forKey: "lunaIncludeAll") }
+    }
     @Published var briefs: [String: Brief]
     @Published var names: [String: String]
     @Published var goals: [String: String]
 
     init(settings: UserDefaults = .standard) {
         self.settings = settings
+        includeAll = settings.bool(forKey: "lunaIncludeAll")
         enabled = settings.bool(forKey: "lunaOn")
         names = settings.dictionary(forKey: "sessionNames") as? [String: String] ?? [:]
         goals = settings.dictionary(forKey: "sessionGoals") as? [String: String] ?? [:]
@@ -35,6 +39,10 @@ import Foundation
         if let custom = names[row.uid] { return custom }
         if let title = validBrief(row)?.name, !title.isEmpty { return title }
         return row.title
+    }
+    func caption(_ row: Session) -> String {
+        if let activity = validBrief(row)?.activity, !activity.isEmpty { return activity }
+        return goal(row)
     }
     func goal(_ row: Session) -> String { goals[row.uid] ?? row.goal ?? validBrief(row)?.goal ?? "" }
     func setGoal(_ row: Session, _ text: String) {
@@ -56,8 +64,9 @@ import Foundation
         guard !scanning else { return }
         scanning = true
         let links = settings.dictionary(forKey: "delegatedSessions") as? [String: String] ?? [:]
+        let excerpts = enabled && includeAll
         DispatchQueue.global(qos: .utility).async {
-            let snapshot = SessionSnapshot.read(at: Date(), links: links)
+            let snapshot = SessionSnapshot.read(at: Date(), links: links, excerpts: excerpts)
             DispatchQueue.main.async {
                 if self.rows != snapshot.rows { self.rows = snapshot.rows }
                 self.agyUnavailable = snapshot.agyUnavailable

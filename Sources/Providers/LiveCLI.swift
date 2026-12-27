@@ -9,7 +9,9 @@ struct LiveCLI {
     let printing: Bool
     let conversation: String?
 
-    static func scan() -> [LiveCLI] {
+    var request = ""
+
+    static func scan(excerpts: Bool = false) -> [LiveCLI] {
         let name = "agy"
         let size = proc_listpids(UInt32(PROC_UID_ONLY), getuid(), nil, 0)
         guard size > 0 else { return [] }
@@ -27,39 +29,54 @@ struct LiveCLI {
                 return nil
             }
             guard let conversation = presence(pid) else { return nil }
-            let flags = flags(pid)
+            let flags = flags(pid, excerpts: excerpts)
             return Self(
                 pid: pid, started: Date(timeIntervalSince1970: Double(info.pbi_start_tvsec)),
-                model: flags.0, printing: flags.1, conversation: conversation)
+                model: flags.0, printing: flags.1, conversation: conversation, request: flags.2)
         }
     }
 
-    // Keep only the model identifier and whether this is a one-shot invocation.
-    static func claudeModel(_ pid: pid_t) -> String? {
+    private static func claudeFlags(_ pid: pid_t, excerpts: Bool) -> (String?, Bool, String)? {
         var path = [CChar](repeating: 0, count: 4096)
         guard proc_pidpath(pid, &path, 4096) > 0 else { return nil }
         let executable = String(cString: path)
         guard executable.contains("/claude/versions/") || executable.hasSuffix("/claude") else { return nil }
-        return flags(pid).0
+        return flags(pid, excerpts: excerpts)
     }
 
-    private static func flags(_ pid: pid_t) -> (String?, Bool) {
+    private static func flags(_ pid: pid_t, excerpts: Bool) -> (String?, Bool, String) {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var count = Int(ARG_MAX)
         var bytes = [UInt8](repeating: 0, count: count)
-        guard sysctl(&mib, 3, &bytes, &count, nil, 0) == 0, count > 4 else { return (nil, false) }
+        guard sysctl(&mib, 3, &bytes, &count, nil, 0) == 0, count > 4 else { return (nil, false, "") }
         // Parse exactly argc entries. The environment following argv is never decoded.
         let argc = bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
-        guard argc > 0, let zero = bytes[4..<count].firstIndex(of: 0) else { return (nil, false) }
+        guard argc > 0, let zero = bytes[4..<count].firstIndex(of: 0) else { return (nil, false, "") }
         var start = zero
         while start < count && bytes[start] == 0 { start += 1 }
         var model: String?
         var printing = false
+        var request = ""
+        var promptNext = false
         var next = false
-        guard argc > 1 else { return (nil, false) }
+        guard argc > 1 else { return (nil, false, "") }
         for _ in 0..<argc {
             guard start < count, let end = bytes[start..<count].firstIndex(of: 0) else { break }
             defer { start = end + 1 }
+            // Only the immediate argument to an explicit print flag can be a request.
+            if promptNext {
+                promptNext = false
+                if start < end, bytes[start] != 45 {
+                    if excerpts {
+                        let head = bytes[start..<min(end, start + 1600)]
+                        let text = String(decoding: head, as: UTF8.self)
+                        request = Luna.clean(
+                            String(text.prefix(400)),
+                            cut: end - start > head.count || text.count > 400)
+                    }
+                    continue
+                }
+            }
             guard end - start < 128 else {
                 next = false
                 continue
@@ -73,11 +90,12 @@ struct LiveCLI {
                 next = false
             } else if arg == "-p" || arg == "--print" {
                 printing = true
+                promptNext = true
             } else if arg == "--model" || arg == "-m" {
                 next = true
             }
         }
-        return (model, printing)
+        return (model, printing, request)
     }
 
     // Old lock files remain after exit. Only an open presence descriptor is evidence.
@@ -109,10 +127,15 @@ struct LiveCLI {
 }
 
 extension LiveCLI {
-    static func overlay(_ sessions: [Session], agy: [LiveCLI], now: Date) -> [Session] {
+    static func overlay(_ sessions: [Session], agy: [LiveCLI], now: Date, excerpts: Bool = false) -> [Session] {
         var rows = sessions
-        for i in rows.indices where rows[i].provider == .claude && rows[i].parent == nil && rows[i].model == nil {
-            if let pid = rows[i].pid { rows[i].model = claudeModel(pid) }
+        for i in rows.indices where rows[i].provider == .claude && rows[i].parent == nil {
+            let need = excerpts && rows[i].request.isEmpty && (rows[i].phase == .running || rows[i].attention)
+            guard need || rows[i].model == nil, let pid = rows[i].pid,
+                let info = claudeFlags(pid, excerpts: need)
+            else { continue }
+            if rows[i].model == nil { rows[i].model = info.0 }
+            if need { rows[i].request = info.2 }
         }
         for cli in agy {
             guard let id = cli.conversation, cli.printing else { continue }
@@ -126,6 +149,7 @@ extension LiveCLI {
                     rows[i].started = cli.started
                     rows[i].updated = now
                     rows[i].indexPending = true
+                    rows[i].request = cli.request
                     rows[i].note = "Live CLI · waiting for index"
                 }
             } else {
@@ -135,7 +159,8 @@ extension LiveCLI {
                         id: id, provider: .agy, title: "Antigravity CLI · " + String(id.prefix(6)),
                         phase: .running, started: start, updated: now,
                         intervals: [DateInterval(start: start, end: now)], pid: cli.pid,
-                        note: "Live CLI · waiting for index", cli: true, model: cli.model, indexPending: true))
+                        note: "Live CLI · waiting for index", cli: true, request: cli.request, model: cli.model,
+                        indexPending: true))
             }
         }
         return rows

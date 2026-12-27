@@ -116,7 +116,7 @@ struct Branches: View {
                         Text("·").foregroundStyle(Color.muted)
                         Text(current.phase.label).foregroundStyle(current.signal)
                     }.font(.system(size: 12, weight: .medium))
-                    Text(model.goal(current).isEmpty ? current.provider.rawValue : model.goal(current))
+                    Text(model.caption(current).isEmpty ? current.provider.rawValue : model.caption(current))
                         .foregroundStyle(Color.accentInk).font(.system(size: 11))
                 } else {
                     Text(roster.isEmpty ? "All quiet" : "Recent sessions").foregroundStyle(Color.ink)
@@ -159,8 +159,9 @@ struct Branches: View {
             .onHover { track(node.uid, $0) }
             .onDisappear { track(node.uid, false) }
             .help(
-                [model.name(node), model.goal(node), node.phase.label, node.tool ?? ""].filter { !$0.isEmpty }
-                    .joined(separator: "\n")
+                [model.name(node), model.caption(node), model.goal(node), node.phase.label, node.tool ?? ""].filter
+                { !$0.isEmpty }
+                .joined(separator: "\n")
             )
             .accessibilityLabel(spoken(node))
             .accessibilityHint("Shows details")
