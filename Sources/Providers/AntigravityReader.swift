@@ -88,6 +88,10 @@ private enum AgyReader {
             for (time, tokens) in samples where time <= now {
                 let age = now.timeIntervalSince(time)
                 if age > ActivityWindow.span { break }
+                if let tokens {
+                    item.totals.output = (item.totals.output ?? 0) + tokens
+                    item.totals.partial = true
+                }
                 if age <= 60, let tokens { item.tokens = (item.tokens ?? 0) + tokens }
                 if end > time {
                     item.intervals.append(DateInterval(start: max(time, end.addingTimeInterval(-60)), end: end))

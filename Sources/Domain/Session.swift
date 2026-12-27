@@ -18,6 +18,7 @@ struct Session: Identifiable, Hashable {
     var started: Date?
     var updated: Date
     var tokens: Int? = nil
+    var totals = TokenTotals()
     var intervals: [DateInterval] = []
     var pid: Int32? = nil
     var cwd: String? = nil
@@ -94,5 +95,62 @@ enum OutputRate {
         let rate = Double(tokens) / 60
         let digits = rate > 0 && rate < 1 ? 2 : 1
         return rate.formatted(.number.precision(.fractionLength(digits)))
+    }
+}
+
+/// Non-overlapping counts. Cache writes are new input, reads are reused input.
+struct TokenTotals: Hashable {
+    var input: Int?
+    var cached: Int?
+    var output: Int?
+    var partial = false
+
+    static func parsed(_ usage: [String: Any], provider: Provider) -> Self {
+        func count(_ key: String) -> Int? {
+            guard let value = usage[key] as? Int, (0...1_000_000_000_000).contains(value) else { return nil }
+            return value
+        }
+        var result = Self(output: count("output_tokens"))
+        let input = count("input_tokens")
+        switch provider {
+        case .codex:
+            let cached = count("cached_input_tokens")
+            if let input, let cached, cached <= input {
+                result.input = input - cached
+                result.cached = cached
+            }
+        case .claude:
+            result.cached = count("cache_read_input_tokens")
+            if let input { result.input = input + (count("cache_creation_input_tokens") ?? 0) }
+        case .agy: break
+        }
+        return result
+    }
+
+    func mergingSnapshot(_ other: Self) -> Self {
+        func latest(_ a: Int?, _ b: Int?) -> Int? { [a, b].compactMap { $0 }.max() }
+        return Self(
+            input: latest(input, other.input), cached: latest(cached, other.cached),
+            output: latest(output, other.output))
+    }
+
+    static func sum<S: Sequence>(_ items: S) -> Self where S.Element == Self {
+        var result = Self()
+        var first = true
+        for item in items {
+            if first {
+                result = item
+                first = false
+                continue
+            }
+            result.partial = result.partial || item.partial
+            for key in [\Self.input, \Self.cached, \Self.output] {
+                let a = result[keyPath: key]
+                let b = item[keyPath: key]
+                if (a == nil) != (b == nil) { result.partial = true }
+                if a != nil || b != nil { result[keyPath: key] = (a ?? 0) + (b ?? 0) }
+            }
+        }
+        return result
     }
 }

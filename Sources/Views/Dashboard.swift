@@ -217,9 +217,21 @@ import SwiftUI
     private var info: some View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Luna summaries", isOn: $model.enabled).toggleStyle(.switch)
+            if model.enabled {
+                HStack {
+                    Text(model.summarizing ? "要約中" : model.summaryFailed ? "再試行待ち" : "待機中")
+                        .foregroundStyle(Color.ink)
+                    if let last = model.briefs.values.map(\.date).max() {
+                        Text("最終成功 " + last.formatted(date: .abbreviated, time: .standard))
+                            .foregroundStyle(Color.muted)
+                    }
+                }.font(.system(size: 11)).monospacedDigit()
+            }
             Toggle("履歴・目標設定済みのタスク・CLIの依頼も含める", isOn: $model.includeAll)
                 .font(.system(size: 11)).disabled(!model.enabled)
-            Text("新しい依頼ごと・ツール変更時（最短5分間隔）に、タスク名・依頼の抜粋・ツール名をCodex CLI経由でGPT-6-Lunaに送信します。利用枠を消費します。").font(
+            Text(
+                "新しい依頼ごと・ツール変更時（最短5分間隔）に、タスク名・依頼の抜粋・ツール名をCodex CLI経由でGPT-6-Lunaに送信します。利用枠を消費します。一時セッションのためToken Ledgerの履歴には残りません。"
+            ).font(
                 .system(size: 11)
             )
             .foregroundStyle(Color.accentInk)

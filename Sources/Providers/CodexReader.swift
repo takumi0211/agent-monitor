@@ -29,7 +29,8 @@ private struct Rollout {
     var ranges: [DateInterval] = []
     var counts: [(Date, Int)] = []
     var hasUsage = false
-    var cumulative: Int?
+    var cumulative: TokenTotals?
+    var recorded = TokenTotals()
     var turn: String?
     var pending: [String: Phase] = [:]
     // Requests logged without an ID, each with the open calls it may belong to.
@@ -202,9 +203,13 @@ private struct Rollout {
                 let last = info["last_token_usage"] as? Event,
                 let n = last["output_tokens"] as? Int, n >= 0, n <= 10_000_000
             else { return }
-            let total = (info["total_token_usage"] as? Event)?["output_tokens"] as? Int
+            let total = (info["total_token_usage"] as? Event).map { TokenTotals.parsed($0, provider: .codex) }
             if live {
-                if total == nil || total != cumulative { counts.append((stamp, n)) }
+                if total == nil || total != cumulative {
+                    counts.append((stamp, n))
+                    let sample = TokenTotals.parsed(last, provider: .codex)
+                    recorded = hasUsage ? TokenTotals.sum([recorded, sample]) : sample
+                }
                 hasUsage = true
             }
             cumulative = total
@@ -383,6 +388,12 @@ final class CodexReader: @unchecked Sendable {
                 for (date, n) in log.counts where now.timeIntervalSince(date) <= 60 { sum += n }
                 tokens = sum
             }
+            var totals = log.recorded
+            if !isChild, let cumulative = log.cumulative, cumulative.output != nil {
+                totals = cumulative
+            } else if log.tail {
+                totals.partial = true
+            }
             var note = ""
             if phase == .unknown {
                 note = "Status unavailable"
@@ -395,7 +406,7 @@ final class CodexReader: @unchecked Sendable {
                 Session(
                     id: id, provider: .codex, title: agent.isEmpty ? title : fallback, phase: phase,
                     started: log.start,
-                    updated: stamp, tokens: tokens, intervals: intervals, cwd: cwd,
+                    updated: stamp, tokens: tokens, totals: totals, intervals: intervals, cwd: cwd,
                     note: note, cli: field(7) == "cli", parent: parent,
                     tool: activePhases.contains(phase) ? log.tool : nil, recentTools: log.recentTools,
                     request: log.requestText, rolloutPath: field(7) == "cli" ? path : nil,
@@ -414,6 +425,7 @@ final class CodexReader: @unchecked Sendable {
             value.phase = .unknown
             value.note = "Refresh failed"
             value.tokens = nil
+            value.totals.partial = true
             return value
         }
     }

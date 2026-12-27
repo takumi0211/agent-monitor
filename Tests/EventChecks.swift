@@ -512,8 +512,29 @@ struct EventChecks {
         expect("every model read", rows.filter { $0.model == "gpt-test" }.count, 70)
     }
 
+    static func tokenBreakdown() throws {
+        let counts = ["input_tokens": 1000, "cached_input_tokens": 800, "output_tokens": 55]
+        let info: Row = ["last_token_usage": counts, "total_token_usage": counts]
+        let usage = event(120, "token_count", extra: ["info": info])
+        let task = try codex([event(180, "task_started"), usage, usage, event(90, "task_complete")])
+        expect("Codex totals outlive rate", task?.totals, TokenTotals(input: 200, cached: 800, output: 55))
+        expect("Codex rate decays", task?.tokens, 0)
+        var message = reply(100)
+        var payload = message["message"] as! Row
+        payload["usage"] = [
+            "input_tokens": 3, "cache_creation_input_tokens": 25, "cache_read_input_tokens": 500,
+            "output_tokens": 99,
+        ]
+        message["message"] = payload
+        let session = try claude(status: nil, parent: [user(150, "Test"), message, message]).parent
+        expect("Claude nonoverlapping counts", session?.totals, TokenTotals(input: 28, cached: 500, output: 99))
+        let partial = TokenTotals.sum([session?.totals ?? TokenTotals(), TokenTotals(output: 4)])
+        expect("Partial cache counts", partial, TokenTotals(input: 28, cached: 500, output: 103, partial: true))
+    }
+
     static func run() throws {
         defer { try? FileManager.default.removeItem(at: root) }
+        try tokenBreakdown()
         try claudeChildren()
         try claudeResumed()
         try claudeCache()

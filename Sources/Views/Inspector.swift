@@ -22,7 +22,7 @@ import SwiftUI
         let goalText: String = goal.isEmpty ? "No goal yet" : goal
         let fields: [Field] = self.fields(now)
         // The panel height is fixed and the subagents button costs about two rows.
-        let rowHeight: CGFloat = fields.count + (drill == nil ? 0 : 2) > 9 ? 19 : 23
+        let rowHeight: CGFloat = fields.count + (drill == nil ? 0 : 2) > 9 ? 16 : 20
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Button(action: back) { Label("Back", systemImage: "chevron.left").contentShape(Rectangle()) }
@@ -67,7 +67,8 @@ import SwiftUI
                 .help(goalText)
                 .padding(.top, 4)
 
-            Spacer(minLength: 8)
+            TokenStrip(totals: row.totals, scope: "This session").padding(.top, 8)
+            Spacer(minLength: 6)
             VStack(spacing: 0) {
                 ForEach(fields) { line($0, height: rowHeight) }
             }

@@ -23,7 +23,13 @@ private struct ClaudeLog {
     var metaStart: Date?
     var phase: Phase = .unknown
     var intervals: [DateInterval] = []
-    var usage: [String: (Date, Int)] = [:]
+    var usage: [String: (Date, TokenTotals)] = [:]
+    var truncated = false
+    var totals: TokenTotals {
+        var total = TokenTotals.sum(usage.values.map { $0.1 })
+        total.partial = total.partial || truncated
+        return total
+    }
 
     var title: String? { custom ?? ai }
 
@@ -102,10 +108,14 @@ private struct ClaudeLog {
                     metaStart = nil
                 }
                 if let id = message?["id"] as? String,
-                    let tokens = (message?["usage"] as? ClaudeJSON)?["output_tokens"] as? Int,
-                    time >= cutoff
+                    let fields = message?["usage"] as? ClaudeJSON
                 {
-                    usage[id] = (time, max(tokens, usage[id]?.1 ?? 0))
+                    let sample = TokenTotals.parsed(fields, provider: .claude)
+                    if time >= cutoff {
+                        usage[id] = (time, sample.mergingSnapshot(usage[id]?.1 ?? TokenTotals()))
+                    } else {
+                        truncated = true
+                    }
                 }
                 if row["isApiErrorMessage"] as? Bool == true {
                     phase = .failed
@@ -129,6 +139,7 @@ private struct ClaudeLog {
                 }
             }
         }
+        if usage.values.contains(where: { $0.0 < cutoff }) { truncated = true }
         usage = usage.filter { $0.value.0 >= cutoff }
         intervals.removeAll { $0.end < cutoff }
     }
@@ -246,6 +257,7 @@ final class ClaudeReader: @unchecked Sendable {
             if base > 0, let first = data.firstIndex(of: 10) { chunk = data.suffix(from: first + 1) }
             guard let last = chunk.lastIndex(of: 10) else { return old?.log }
             var result = ClaudeLog()
+            result.truncated = base > 0
             result.parse(chunk.prefix(through: last), since: cutoff, sidechain: sidechain)
             cache[url] = ClaudeEntry(
                 modified: modified, size: size, inode: inode,
@@ -333,7 +345,7 @@ final class ClaudeReader: @unchecked Sendable {
                 Session(
                     id: id, provider: .claude, title: String(title.prefix(100)), phase: phase,
                     started: start, updated: updated,
-                    tokens: recent.isEmpty ? nil : recent.reduce(0) { $0 + $1.1 },
+                    tokens: TokenTotals.sum(recent.map { $0.1 }).output, totals: log.totals,
                     intervals: spans, pid: d?["pid"] as? Int32, cwd: cwd,
                     note: d == nil ? "Claude Code · Local history" : "Claude Code · Session status",
                     cli: (d?["entrypoint"] as? String).map { $0 != "claude-desktop" } ?? log.cli,
@@ -394,7 +406,7 @@ final class ClaudeReader: @unchecked Sendable {
                 Session(
                     id: childID, provider: .claude, title: String(task.prefix(88)), phase: phase,
                     started: child.start, updated: stamp,
-                    tokens: tokens.isEmpty ? nil : tokens.reduce(0) { $0 + $1.1 },
+                    tokens: TokenTotals.sum(tokens.map { $0.1 }).output, totals: child.totals,
                     intervals: intervals, pid: owner.pid, cwd: owner.cwd, note: "Subagent", cli: owner.cli,
                     parent: Provider.claude.rawValue + owner.id, tool: phase == .running ? tools.first : nil,
                     recentTools: child.recentTools, request: child.requestText, model: child.model))

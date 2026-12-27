@@ -12,6 +12,10 @@ Agent reads recent activity from local records. It generally covers the last 24 
 
 An Antigravity CLI print job can start before its index entry exists. Agent checks for an open conversation presence file held by the current user's `agy` process. It merges the live job with the index by conversation ID. An old lock file alone never counts as activity. Agent reads local process arguments to identify print mode and model flags for supported CLIs. It does not persist command lines. The optional expanded summary scope can use the request following a print flag. Unindexed jobs without an identifiable open presence file can be missed.
 
+**IN / CACHE / OUT** separates new input, cached reads and output. Hover for unrounded counts. The overview covers listed sessions across filters, including recently completed tasks. The inspector covers one session. Counts leave the overview when a task expires. Activity keeps its separate 24-hour window.
+
+Codex uses cumulative usage when available for main sessions and subtracts cache reads from input. Child sessions use individual usage events to avoid inheriting the parent’s history. Claude Code counts messages once by ID and includes cache writes in IN. Antigravity only contributes recorded output. Bounded history and missing fields can limit coverage. **≥** marks partial counts and **—** indicates missing data.
+
 **Token/s** shows the average output tokens per second over the last 60 seconds. The dashboard adds the known counts from running tasks before dividing by 60. The ≥ symbol indicates partial coverage. A dash means the count is unknown.
 
 Completed tasks leave the list and tree after ten minutes. Failed, idle and unknown tasks leave after five minutes. This leaves the original logs untouched. **Activity** combines overlapping intervals per provider over the last 24 hours and can include waiting time. Antigravity estimates rely on step metadata. On restart, only intervals recoverable from available local logs are shown.
@@ -26,7 +30,7 @@ Agent keeps the child and parent IDs in local preferences across restarts. Links
 
 ## Optional Luna summaries
 
-Open the info panel and enable **Luna summaries** to generate short Japanese task names, one-line descriptions and completion criteria. Agent uses your authenticated Codex CLI and its usage allowance. This requires access to `gpt-6-luna`. Existing preferences carry over across upgrades.
+Open the info panel and enable **Luna summaries** to generate short Japanese task names, one-line descriptions and completion criteria. Agent uses your authenticated Codex CLI and its usage allowance. This requires access to `gpt-6-luna`. Existing preferences carry over across upgrades. The info panel shows the current state and the latest successful summary in the local cache. Ephemeral requests consume quota without creating the session files Token Ledger uses for its model breakdown.
 
 **Keep summaries off for sensitive work.** When enabled, Agent sends the title and opening request excerpt (up to 320 characters each) and up to three recent tool names through Codex CLI. Codex excerpts can include a direct assignment from the parent to that subagent. Indexed Antigravity summaries use the title only. Agent attempts to mask URLs, email addresses, paths, and credentials, but sensitive text can remain. Fully masked requests are skipped. It omits full conversations and tool output. Disabling summaries does not cancel an in-flight request.
 
