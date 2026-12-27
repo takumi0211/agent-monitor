@@ -4,7 +4,8 @@ import SwiftUI
 #if !TESTING
     @main @MainActor final class Agent: NSObject, NSApplicationDelegate {
         let model = Monitor()
-        let panel = NSPopover()
+        var dashboard: DashboardPopover!
+        var panel: NSPopover { dashboard.panel }
         var item: NSStatusItem!
         var timer: Timer?
         var previousAlert = false
@@ -32,10 +33,11 @@ import SwiftUI
             let host = NSHostingController(rootView: Dashboard(model: model, open: focus))
             host.sizingOptions = []
             host.view.frame = NSRect(x: 0, y: 0, width: 748, height: 514)
-            panel.contentViewController = host
-            panel.contentSize = host.view.frame.size
-            panel.behavior = .transient
-            panel.animates = false
+            dashboard = DashboardPopover(host: host)
+            dashboard.onClose = { [weak self] in
+                self?.model.unavailable = nil
+                self?.model.dismissed.send()
+            }
             if capture {
                 model.apply(SessionSnapshot(date: Date(), rows: sampleTeam(), agyUnavailable: false))
                 update()
@@ -51,7 +53,8 @@ import SwiftUI
         func update() {
             let alert = model.waiting > 0
             let button = item.button
-            button?.title = " " + String(alert ? model.waiting : model.running)
+            let title = " " + String(alert ? model.waiting : model.running)
+            if button?.title != title { button?.title = title }
             if alert != previousAlert {
                 button?.image = agentGlyph(waiting: alert)
                 previousAlert = alert
@@ -85,8 +88,7 @@ import SwiftUI
         }
 
         func show() {
-            guard let b = item.button, !panel.isShown else { return }
-            panel.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+            if let button = item.button { dashboard.show(at: button) }
         }
         @objc func toggle() {
             if NSApp.currentEvent?.type == .rightMouseUp {
@@ -102,11 +104,11 @@ import SwiftUI
                 item.menu = menu
                 item.button?.performClick(nil)
                 item.menu = nil
-            } else if panel.isShown {
-                panel.close()
-            } else {
-                show()
-                model.scan()
+            } else if let button = item.button {
+                dashboard.toggle(at: button)
+                if panel.isShown && Date().timeIntervalSince(model.refreshed ?? .distantPast) >= 5 {
+                    model.scan()
+                }
             }
         }
         @objc func toggleLuna() {

@@ -117,7 +117,10 @@ import SwiftUI
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
-            .preferredColorScheme(.dark)
+            .onReceive(model.dismissed) {
+                showInfo = false
+                nav.dismissTransientState()
+            }
             .environment(\.colorScheme, .dark)
             .popover(item: $model.unavailable) { row in
                 VStack(alignment: .leading, spacing: 10) {

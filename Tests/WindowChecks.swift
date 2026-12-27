@@ -110,6 +110,38 @@ import SwiftUI
         click(window, NSPoint(x: 335, y: 514 - 74))
         precondition(opened.last == desktop.id, "The independent desktop thread must be selectable")
         window.orderOut(nil)
+        popoverChecks()
         print("AppKit branch click / scroll / Open / missing task OK")
+    }
+
+    private static func popoverChecks() {
+        let host = NSViewController()
+        host.view = NSView(frame: NSRect(x: 0, y: 0, width: 748, height: 514))
+        let presenter = DashboardPopover(host: host)
+        let screens = NSScreen.screens.filter { $0.frame.width >= 800 && $0.frame.height >= 640 }
+        let anchors = screens.map { screen in
+            let frame = NSRect(x: screen.frame.midX, y: screen.frame.maxY - 72, width: 52, height: 24)
+            let panel = NSPanel(
+                contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.orderFrontRegardless()
+            return panel
+        }
+        defer { anchors.forEach { $0.orderOut(nil) } }
+        pause(0.1)
+        for (screen, window) in zip(screens, anchors) {
+            let anchor = window.contentView!
+            presenter.toggle(at: anchor)
+            pause(0.1)
+            precondition(presenter.panel.isShown && host.view.window?.screen == screen)
+            presenter.toggle(at: anchor)
+            pause(0.1)
+            precondition(!presenter.panel.isShown)
+            presenter.show(at: anchor)
+            pause(0.1)
+        }
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        pause(0.1)
+        precondition(!presenter.panel.isShown)
+        print("Popover open, close, re-anchor and simulated Space change OK on", screens.count, "displays")
     }
 }

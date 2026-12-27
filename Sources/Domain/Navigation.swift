@@ -36,6 +36,11 @@ struct Navigation {
     // Keep the diagram independent of the right-hand outline.
     private(set) var foldedBranches = Set<String>()
 
+    mutating func dismissTransientState() {
+        hover = nil
+        jump = nil
+    }
+
     mutating func foldBranch(_ uid: String) {
         if !foldedBranches.insert(uid).inserted { foldedBranches.remove(uid) }
         if hover?.source == .branch { hover = nil }

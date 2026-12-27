@@ -25,6 +25,10 @@ struct NavigationChecks {
             precondition(nav.scope == (scope == .all ? .all : .team) && nav.pin?.uid == child.uid)
             precondition(nav.jump?.uid == child.uid && nav.hover == nil)
             precondition(nav.filtered(rows).contains { $0.uid == child.uid })
+            var dismissed = nav
+            dismissed.track(child.uid, .row, inside: true)
+            dismissed.dismissTransientState()
+            precondition(dismissed.hover == nil && dismissed.jump == nil && dismissed.pin?.uid == child.uid)
             // The late exit event from the removed diagram changes nothing.
             nav.track(child.uid, .branch, inside: false)
             precondition(nav.jump?.uid == child.uid)

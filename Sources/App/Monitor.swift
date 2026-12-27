@@ -62,6 +62,7 @@ import Foundation
     }
     @Published var unavailable: Session?
     @Published var scanning = false
+    let dismissed = PassthroughSubject<Void, Never>()
     var changed: () -> Void = {}
     var running: Int { rows.filter { $0.phase == .running }.count }
     var waiting: Int { rows.filter(\.attention).count }
