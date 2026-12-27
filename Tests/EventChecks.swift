@@ -432,6 +432,29 @@ struct EventChecks {
     }
 
     static func codexSpawned() throws {
+        func message(_ author: String, _ recipient: String, _ text: String) -> Row {
+            [
+                "type": "response_item", "timestamp": iso(20),
+                "payload": [
+                    "type": "agent_message", "author": author, "recipient": recipient,
+                    "content": [["type": "input_text", "text": text]],
+                ] as Row,
+            ]
+        }
+        let addressed = try codex(
+            [
+                event(30, "task_started"), message("/root", "/root/a", "Check tests"),
+                message("/root/a", "/root", "Report"), message("/root", "/root/b", "Other assignment"),
+            ],
+            created: 100, agent: "'/root/a'")
+        expect("only the direct parent assignment", addressed?.request, "Check tests")
+        let user: Row = [
+            "type": "response_item", "timestamp": iso(20),
+            "payload": [
+                "type": "message", "role": "user", "content": [["type": "input_text", "text": "Find bug"]],
+            ] as Row,
+        ]
+        expect("user input item", try codex([event(30, "task_started"), user])?.request, "Find bug")
         print("Codex spawned thread without agent path")
         let source = #"{"subagent":{"thread_spawn":{"parent_thread_id":"PARENT"}}}"#
         let old: Row = ["started_at": now.timeIntervalSince1970 - 500]

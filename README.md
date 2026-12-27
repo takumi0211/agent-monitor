@@ -56,7 +56,7 @@ Large logs, delayed writes, missing approvals, format changes, and unexpected ex
 
 Open the info panel and enable **Luna summaries** to generate short Japanese task names, one-line descriptions and completion criteria. Agent uses your authenticated Codex CLI and its usage allowance. This requires access to `gpt-6-luna`. Existing preferences carry over across upgrades.
 
-**Keep summaries off for sensitive work.** When enabled, Agent sends the title and opening request excerpt (up to 320 characters each) and up to three recent tool names through Codex CLI. Indexed Antigravity summaries use the title only. Agent attempts to mask URLs, email addresses, paths, and credentials, but sensitive text can remain. Fully masked requests are skipped. It omits full conversations and tool output. Disabling summaries does not cancel an in-flight request.
+**Keep summaries off for sensitive work.** When enabled, Agent sends the title and opening request excerpt (up to 320 characters each) and up to three recent tool names through Codex CLI. Codex excerpts can include a direct assignment from the parent to that subagent. Indexed Antigravity summaries use the title only. Agent attempts to mask URLs, email addresses, paths, and credentials, but sensitive text can remain. Fully masked requests are skipped. It omits full conversations and tool output. Disabling summaries does not cancel an in-flight request.
 
 Agent batches up to 20 tasks and waits at least five minutes between attempts for the same task. By default it skips older completed tasks and tasks with manual or directly reported goals. When the recent tool list changes during a run, the description can refresh after five minutes. Descriptions infer intent from limited context and cannot confirm progress.
 

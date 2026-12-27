@@ -92,12 +92,13 @@ private struct Rollout {
         anonymous = kept
     }
 
-    mutating func ingest(_ line: Data, since: Date, clock: ISO8601DateFormatter) {
-        // Parse only event headers and explicit input requests, never retain prompt text.
+    mutating func ingest(_ line: Data, agent: String, since: Date, clock: ISO8601DateFormatter) {
+        // Keep only a bounded excerpt of a user request or a directly addressed assignment.
         let prefix = String(decoding: line.prefix(280), as: UTF8.self)
         guard
             prefix.contains("event_msg") || prefix.contains("function_call")
-                || prefix.contains("custom_tool_call")
+                || prefix.contains("custom_tool_call") || prefix.contains("agent_message")
+                || prefix.contains(#""role":"user""#) || prefix.contains(#""role": "user""#)
         else { return }
         guard let row = try? JSONSerialization.jsonObject(with: line) as? Event,
             let outer = row["type"] as? String, outer == "event_msg" || outer == "response_item",
@@ -110,6 +111,26 @@ private struct Rollout {
         // Forked histories replay the parent's events with new envelope timestamps.
         if let begun, begun < since { return }
         if let ended, ended < since { return }
+        if outer == "response_item", kind == "message" || kind == "agent_message" {
+            guard phase != .unknown, turn == nil || knownTurn(payload) == nil || turn == knownTurn(payload) else {
+                return
+            }
+            if kind == "agent_message" {
+                guard !agent.isEmpty, payload["recipient"] as? String == agent,
+                    payload["author"] as? String == (agent as NSString).deletingLastPathComponent
+                else { return }
+            } else {
+                guard payload["role"] as? String == "user", since == .distantPast else { return }
+            }
+            for item in payload["content"] as? [Event] ?? [] where item["type"] as? String == "input_text" {
+                guard let text = item["text"] as? String, !text.isEmpty,
+                    !text.hasPrefix("# AGENTS.md"), !text.hasPrefix("<environment_context>"),
+                    !text.hasPrefix("<turn_aborted>"), !text.hasPrefix("<subagent_notification>")
+                else { continue }
+                requestText = String(text.prefix(400))
+            }
+            return
+        }
         updated = max(updated, stamp)
 
         // The start event lies before the tail, so activity itself proves the turn is running.
@@ -230,7 +251,7 @@ private struct Rollout {
         }
     }
 
-    mutating func refresh(path: String, since: Date, now: Date, clock: ISO8601DateFormatter) throws {
+    mutating func refresh(path: String, agent: String, since: Date, now: Date, clock: ISO8601DateFormatter) throws {
         let attrs = try FileManager.default.attributesOfItem(atPath: path)
         guard let size = attrs[.size] as? UInt64, let number = attrs[.systemFileNumber] as? UInt64 else { return }
         let limit: UInt64 = 12 * 1024 * 1024
@@ -254,7 +275,7 @@ private struct Rollout {
         var pos = data.startIndex
         while let end = data[pos...].firstIndex(of: 10) {
             let line = data[pos..<end]
-            if line.count < 512 * 1024 { ingest(line, since: since, clock: clock) }
+            if line.count < 512 * 1024 { ingest(line, agent: agent, since: since, clock: clock) }
             pos = end + 1
         }
         // Do not advance past a partially written JSONL line.
@@ -329,7 +350,11 @@ final class CodexReader: @unchecked Sendable {
             let isChild = parent != nil || !agent.isEmpty
             let since = isChild ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 5)) : Date.distantPast
             var log = cache[id] ?? Rollout()
-            do { try autoreleasepool { try log.refresh(path: path, since: since, now: now, clock: clock) } } catch {
+            do {
+                try autoreleasepool {
+                    try log.refresh(path: path, agent: agent, since: since, now: now, clock: clock)
+                }
+            } catch {
                 log = Rollout()
             }
             cache[id] = log
