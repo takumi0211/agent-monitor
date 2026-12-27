@@ -1,16 +1,16 @@
-# Agent 1.3
+# Agent
 
-A native macOS menu bar monitor for Claude Code, Codex, and Antigravity. See active tasks, subagents, approvals, and goals at a glance. Local monitoring works without an AI account. Optional summaries use Codex CLI.
+Track Claude Code, Codex, and Antigravity from the macOS menu bar. See which agents are working, which ones need input, and what each subagent is trying to finish.
 
-Claude Code、Codex、Antigravity の作業をメニューバーから見る macOS 15 以降向けのアプリです。5秒ごとにローカルの記録を確認します。
+Agent checks local session records every five seconds. Monitoring works without an API key. Optional AI summaries are off by default.
 
-![Agent showing a fictional release team](docs/team.png)
+![Agent showing a sample release team with one approval pending](docs/team.png)
 
-*Sample data / 画像は架空のチームです。*
+*The screenshot uses fictional tasks.*
 
 ## Build and run
 
-macOS 15+ and Xcode 16+ or matching Command Line Tools. No package manager or API key is required for monitoring.
+Requires macOS 15 or later and Xcode 16 or later, or the corresponding Command Line Tools.
 
 ```sh
 git clone https://github.com/takumi0211/agent-monitor.git
@@ -19,55 +19,70 @@ bash build.sh
 open build/Agent.app
 ```
 
-メニューバーの丸いアイコンから開きます。ローカルでビルドしたアプリはアドホック署名されます。必要に応じて `build/Agent.app` を `~/Applications` にコピーできます。
+Click the circular icon in the menu bar. The build script signs the app locally with an ad hoc signature. To keep the app outside the repository, copy `build/Agent.app` to `~/Applications`.
 
-## 操作
+## Find tasks that need attention
 
-- 通常は稼働数を表示します。入力や承認待ちがあると「!」と待ち件数に変わります。承認操作は元のアプリで行います。
-- Team は選択した親の直属の担当です。右上の親タスク名からチームを変更できます。All は取得したタスク全体、Live は実行中と待機中、Waiting は入力・承認待ちです。
-- 親子関係があるときは中央の親から子へ枝が伸びます。稼働中は緑、待ちは琥珀、チェックは完了、白抜きは休止または不明です。図は最大26件で待ちと稼働を優先し、全員を右の一覧で確認できます。親が記録されていないセッションは All から選べます。
-- 枝や行を選ぶと左が詳細に切り替わります。Back か再選択で戻ります。子を持つ担当は View subagents でそのチームを開けます。Open は Codex スレッドや実行中の親端末、Claude アプリに移動します。ウィンドウを一意に識別できない場合はアプリ単位です。終了した CLI には戻れないことがあります。
-- タスクを右クリックして Edit name & goal で手動設定します。Use automatic summary で手動設定を解除します。変更した欄だけが手動設定になります。ゴールは手動設定、直接報告、自動要約の順に優先します。
-- メニューバーを右クリックして要約のオン・オフや終了を選べます。
+The menu bar shows the number of running tasks. When a task needs input or approval, the icon changes to **!** and the number shows how many tasks are waiting. Review and approve requests in the original app.
 
-## Antigravity
+| View | What it shows |
+| --- | --- |
+| Team | Direct subagents of the parent selected in the top-right menu |
+| All | All detected sessions, including those without a known parent |
+| Live | Running and waiting tasks |
+| Wait | Requests for input or approval |
 
-Desktop と CLI のローカル索引を読み取り専用で確認します。履歴の重複は会話 ID で除き、Activity は共通の1行、タスクには Desktop / CLI を表示します。直近24時間と各保存先の最新3件が対象です。待機フラグや親 ID は記録がある場合に使用します。ステップの時刻から推定した活動時間や出力数は概算です。具体的な待ち理由・ツール名・CLIの端末は特定できない場合があります。Luna は会話本文を読まずタイトルから要約します。報告ツールは --provider agy に対応します。
+Select a branch or a row to inspect a task. Choose **View subagents** to explore its team, or **Back** to return to the overview. **Open** tries to bring the relevant thread, terminal, or app forward. It may only find the app, especially after a CLI process exits.
 
-## Luna summaries
+The diagram shows up to 26 subagents, prioritizing waiting and running tasks. Green means running, amber means waiting, a check mark means complete, and an outline means idle or unknown. The list shows the full team.
 
-初期設定はオフです。右上の ⓘ から有効にできます。以前に保存した設定は引き継ぎます。新しく検出した作業、実行中や入力待ちのタスクを対象に、初回と要約入力の変化時に Codex CLI の gpt-6-luna を呼び出します。再実行は担当ごとに最短5分、最大20件をまとめます。手動または直接報告のゴールがある場合は呼び出しません。CLI の認証と利用枠を使います。自動要約は誤る場合があります。判定や承認は実行しません。タスク名と依頼抜粋のマスク後の内容が同じなら、ログやツール名が変わっても再要約しません。失敗時は最長1時間まで再試行間隔を延ばします。
+Right-click a task and choose **Edit name & goal** to override either field. Only edited fields become manual overrides. Manual goals take precedence over direct reports, followed by AI summaries. Choose **Use automatic summary** to clear both overrides. Right-click the menu bar icon to toggle summaries or quit.
 
-タスク名、依頼冒頭の抜粋（各最大320文字）、直近のツール名を Codex CLI に渡します。URL、メール、パス、鍵らしい文字列を簡易マスクしますが機密の除去は保証できません。機密を扱う際は事前に Luna summaries をオフにしてください。進行中の呼び出しは取り消されません。会話全文やツール出力の送信は行いません。要約結果はユーザー設定にキャッシュします。CLI は一時ディレクトリで read-only、ephemeral、ユーザー設定・シェル・アプリ・フック・Web 検索を無効にして起動します。
+## Local data and accuracy
 
-## ローカル報告
+Agent reads recent activity from local records. It generally covers the last 24 hours.
 
-同梱の agent-report は、自分のタスクの役割や待ち理由を直接通知できます。外部サーバーや常駐リスナーは不要です。既存の Claude Code や Codex のフックは変更していません。
+- **Claude Code** uses `~/.claude/sessions` and `~/.claude/projects`. Native subagent detection covers direct children with metadata. A child with an open tool call may appear active for up to ten minutes without fresh output.
+- **Codex** uses `~/.codex/state_5.sqlite` and `~/.codex/sessions` and tracks up to 64 threads. An open tool call can keep a task active for up to an hour. An approval without a matching ID may remain visible until the turn ends.
+- **Antigravity** reads the Desktop and CLI indexes under `~/.gemini` in read-only mode. It includes recent conversations and the latest three per store, deduplicates conversation IDs, and combines both sources in Activity. Waiting flags can remain active for up to 24 hours. If an index read fails, Agent displays a warning and retains the last available results. Tool names, waiting reasons, and the originating terminal may be unavailable.
+
+**Output / min** estimates output tokens from running tasks over the last 60 seconds. The ≥ symbol indicates partial coverage. A dash means the count is unknown. **Activity** combines overlapping intervals per provider over the last hour and can include waiting time. Antigravity estimates rely on step metadata.
+
+Large logs, delayed writes, missing approvals, format changes, and unexpected exits can affect accuracy. Agent does not infer parent relationships for independently launched CLI processes. Use a local report to link them.
+
+## Optional Luna summaries
+
+Open the info panel and enable **Luna summaries** to generate short task names and goals. Agent uses your authenticated Codex CLI and its usage allowance. This requires access to `gpt-6-luna`. Existing preferences carry over across upgrades.
+
+**Keep summaries off for sensitive work.** When enabled, Agent sends the title and opening request excerpt (up to 320 characters each) and up to three recent tool names through Codex CLI. Antigravity summaries use the title only. Agent attempts to mask URLs, email addresses, paths, and credentials, but sensitive text can remain. It omits full conversations and tool output. Disabling summaries does not cancel an in-flight request.
+
+Agent batches up to 20 tasks and waits at least five minutes between attempts for the same task. It skips tasks with manual or directly reported goals. Changes to logs or tool names alone do not trigger another summary when the masked title and request are unchanged. Repeated failures increase the retry delay up to one hour.
+
+Summaries are cached in user preferences and may be inaccurate. The summarizer runs in a temporary directory in read-only, ephemeral mode with user configuration, shell tools, apps, hooks, and web search disabled. It cannot approve requests.
+
+## Report a task locally
+
+The bundled `agent-report` tool can supply a task name, goal, parent, state, tool, or waiting reason. It writes local files without requiring a server or changing Claude Code or Codex hooks.
 
 ```sh
-~/Applications/Agent.app/Contents/MacOS/agent-report --help
-~/Applications/Agent.app/Contents/MacOS/agent-report --provider codex --goal "全テストを通す" --state running
+report=build/Agent.app/Contents/MacOS/agent-report
+"$report" --help
+"$report" --provider codex --goal "Pass all regression tests" --state running
 ```
 
-Codex は CODEX_THREAD_ID が必要です。明示する場合は --id でセッション UUID を指定します。--parent codex:UUID または --parent claude:UUID で別プロバイダの親にも関連付けできます。報告は ~/Library/Application Support/Agent/Reports に保存され、監視対象にある UUID にのみ反映します。状態・ツール・理由はそれぞれ最長120秒有効です。実行中の通常出力では消えません。新しいターンやログ上の待機・終了を優先します。名前、親、ゴールは保持します。
+The second command uses `CODEX_THREAD_ID`. Supply `--id UUID` explicitly when running outside a Codex thread. Supported providers are `codex`, `claude`, and `agy`. Use `--parent codex:UUID` or `--parent claude:UUID` to link sessions across providers.
 
-## 表示の限界
+Reports live in `~/Library/Application Support/Agent/Reports` and apply only to detected sessions. State, tool, and reason expire independently after 120 seconds at most. Ordinary output within a running turn preserves the report. A new turn or a later waiting or completion event can supersede it. Names, parents, and goals persist.
 
-IDがなく解決を対応付けられない承認はターン終了まで残ることがあります。未完了のツールがある場合、無更新でも Claude の子は最長10分、Codex は最長1時間、稼働中と推定します。Antigravity の待機は最長24時間とし、読み取り失敗時は前回の記録と警告を表示します。
-
-~/.claude/sessions と projects、~/.codex/state_5.sqlite と sessions のローカル履歴を読みます。直近24時間が中心で、Codex は最大64スレッド、Claude のネイティブな子はメタデータのある第1階層を対象にします。巨大ログの読取範囲、未記録の承認、書き込みの遅延、形式変更や異常終了で欠落や誤判定があり得ます。独立して起動された CLI の親は直接報告がない限り推測しません。
-
-OUTPUT / MIN は稼働中の直近60秒間の出力トークン数の目安です。≥ は取得可能分、— は不明。Activity は過去1時間のタスク区間を重複を除いて表示し、待ち時間も含み得ます。
-
-## Tests
+## Tests and bug reports
 
 ```sh
-bash test.sh          # synthetic fixtures
-bash test.sh --local  # also check local sessions (requires at least one)
+bash test.sh          # Run synthetic fixtures
+bash test.sh --local  # Also check local history, requires at least one session
 ```
 
-実ログ、報告ファイル、要約キャッシュは個人情報を含む可能性があります。Issue には架空のデータで再現した手順を添えてください。ビルド後に `build/Agent.app/Contents/MacOS/Agent --capture` を実行するとサンプル画面を preview.png に保存します。
+Use fictional tasks when filing an issue. Logs, reports, and cached summaries can contain personal information. To produce a sample screenshot, run `build/Agent.app/Contents/MacOS/Agent --capture` after building. It writes `preview.png` using fictional data.
 
 ## License
 
-[MIT](LICENSE) © 2026 takumi0211. Provider icons are from [CodexBar](Assets/provenance.json) under its [MIT license](Assets/CodexBar-LICENSE). Product names and trademarks belong to their respective owners. This is an independent project.
+[MIT](LICENSE) © 2026 takumi0211. Provider icons come from [CodexBar](Assets/provenance.json) under its [MIT license](Assets/CodexBar-LICENSE). Product names and trademarks belong to their respective owners. This is an independent project.
