@@ -89,6 +89,12 @@ struct Navigation {
         return roots.first { $0.waiting > 0 || $0.row.attention }?.row
             ?? roots.first?.row
     }
+    func diagramLead(_ rows: [Session]) -> Session? {
+        guard let selected = lead(rows) else { return nil }
+        if scope == .team { return selected }
+        let roots = TaskTree(rows).entries().filter { $0.depth == 0 }
+        return roots.count == 1 ? roots.first?.row : nil
+    }
     func members(_ rows: [Session]) -> [Session] {
         guard let lead = self.lead(rows) else { return [] }
         return TaskTree(rows).entries(under: lead.uid).map(\.row)
@@ -169,7 +175,9 @@ struct Navigation {
         jump = Jump(uid: node.uid, serial: serial)
     }
     mutating func revealBranch(_ node: Session, rows: [Session], seen: Date?) {
-        if scope != .all { scope = lead(rows) == nil ? .all : .team }
+        if scope != .all {
+            scope = members(rows).contains(where: { $0.uid == node.uid }) ? .team : .all
+        }
         reveal(node, rows: rows, seen: seen)
     }
     // Enter and exit can arrive out of order, so an exit only clears its own target.
@@ -186,7 +194,7 @@ struct Navigation {
             pinSeen = date
         }
         if let hover {
-            let visible = hover.source == .row ? filtered(rows) : lead(rows) == nil ? rows : members(rows)
+            let visible = hover.source == .row ? filtered(rows) : diagramLead(rows) == nil ? rows : members(rows)
             if !visible.contains(where: { $0.uid == hover.uid }) { self.hover = nil }
         }
     }

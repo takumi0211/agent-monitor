@@ -14,7 +14,6 @@ extension Session {
 
 struct Branches: View {
     let parent: Session?
-    let children: [Session]
     let hover: String?
     let folded: Set<String>
     let fold: (String) -> Void
@@ -32,7 +31,11 @@ struct Branches: View {
         var root = CGPoint(x: 170, y: 54)
     }
 
-    private func layout(visible: Set<String>) -> Layout {
+    private func layout(visible: Set<String>, tree: TaskTree, children: [Session]) -> Layout {
+        if parent == nil && !tree.children.isEmpty {
+            let forest = SessionForest(tree: tree, folded: folded)
+            return Layout(nodes: forest.nodes, points: forest.points, root: forest.origin)
+        }
         let all = parent == nil ? model.rows : children
         let direct = parent == nil ? all : all.filter { $0.parent == parent?.uid }
         let byParent = Dictionary(grouping: children, by: { $0.parent ?? "" })
@@ -124,12 +127,12 @@ struct Branches: View {
         let descendants = tree.entries(under: parent?.uid)
         let groups = Dictionary(uniqueKeysWithValues: descendants.filter { $0.count > 0 }.map { ($0.uid, $0) })
         let visible = Set(tree.entries(under: parent?.uid, folded: folded).map(\.uid))
-        let plot = layout(visible: visible)
+        let plot = layout(visible: visible, tree: tree, children: descendants.map(\.row))
         let shown = closed ? [] : plot.nodes.filter { visible.contains($0.uid) }
-        let multiple = tree.entries().filter { $0.depth == 0 && $0.count > 0 }.count > 1
+        let multiple = parent != nil && tree.entries().filter { $0.depth == 0 && $0.count > 0 }.count > 1
         let hovered = shown.first { $0.uid == (hover ?? focused) }
         let roster = descendants.filter { !$0.context }.map(\.row)
-        let current = hovered ?? parent ?? roster.first
+        let current = hovered ?? parent ?? roster.first { $0.attention || $0.phase == .running } ?? roster.first
         let visibleIDs = Set(shown.map(\.uid))
         let overflow = roster.filter { visible.contains($0.uid) && !visibleIDs.contains($0.uid) }
         return VStack(spacing: 0) {
@@ -161,7 +164,7 @@ struct Branches: View {
                             let live = node.phase == .running
                             let color = node.signal
                             var path = Path()
-                            let origin = node.parent.flatMap { plot.points[$0] } ?? plot.root
+                            let origin = tree.parents[node.uid].flatMap { plot.points[$0] } ?? plot.root
                             let middle = (origin.y + p.y) / 2
                             path.move(to: origin)
                             path.addCurve(
@@ -227,7 +230,7 @@ struct Branches: View {
                 ForEach(shown, id: \.uid) { node in
                     let location = plot.points[node.uid] ?? plot.root
                     leaf(node, detailed: plot.nodes.count <= 9).position(location)
-                    if let group = groups[node.uid], node.parent == parent?.uid {
+                    if let group = groups[node.uid], parent == nil ? group.depth < 2 : node.parent == parent?.uid {
                         disclosure(
                             node, hidden: folded.contains(node.uid), count: group.count, waiting: group.waiting
                         )

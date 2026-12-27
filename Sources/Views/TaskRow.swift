@@ -92,7 +92,7 @@ struct TaskRow: View {
                                 Text(
                                     waiting > 0
                                         ? "· \(waiting) waiting"
-                                        : (count == 1 ? "· 1 child" : "· \(count) children")
+                                        : (count == 1 ? "· 1 subagent" : "· \(count) subagents")
                                 )
                                 .foregroundStyle(waiting > 0 ? Color.orange : Color.accentInk).layoutPriority(2)
                             } else if let tool = row.tool, row.attention || hovered {

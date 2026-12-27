@@ -228,7 +228,32 @@ struct NavigationChecks {
         precondition(drafts[a.uid] == nil)
     }
 
+    static func mixedThreads() {
+        let desktop = Session(id: "desktop", provider: .agy, title: "Desktop", phase: .running, updated: base)
+        let lead = row("lead")
+        let children = (0..<12).map { row("worker-\($0)", .done, parent: "lead") }
+        let rows = [lead, desktop] + children + [row("extra", .done), row("grandchild", parent: "worker-0")]
+        var nav = Navigation(initialScope: .all)
+        nav.select(lead.uid)
+        precondition(nav.diagramLead(rows) == nil)
+        let tree = TaskTree(rows)
+        let open = SessionForest(tree: tree, folded: [])
+        precondition(open.points[desktop.uid]?.y == open.points[lead.uid]?.y)
+        precondition(open.points[children[0].uid]?.y == 85)
+        precondition(open.points[row("grandchild").uid]?.y == 121)
+        precondition(open.points.values.allSatisfy { (26...314).contains($0.x) })
+        nav.foldBranch(lead.uid)
+        let closed = SessionForest(tree: tree, folded: nav.foldedBranches)
+        precondition(closed.nodes.count == 3 && closed.points[desktop.uid] != nil)
+        nav.show(.team)
+        precondition(nav.diagramLead(rows)?.uid == lead.uid)
+        nav.show(.live)
+        nav.revealBranch(desktop, rows: rows, seen: base)
+        precondition(nav.scope == .all && nav.jump?.uid == desktop.uid)
+    }
+
     static func hierarchy() {
+        mixedThreads()
         let a = row("a")
         let b = row("b")
         let child = row("c", parent: "a")

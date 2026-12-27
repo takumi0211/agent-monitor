@@ -90,6 +90,25 @@ import SwiftUI
         click(window, NSPoint(x: 43, y: 514 - 74))
         pause()
         capture("back")
+        let desktop = Session(
+            id: "desktop", provider: .agy, title: "Independent desktop thread", phase: .running, updated: date)
+        model.rows =
+            [leader, desktop]
+            + model.rows.dropFirst().map { task in
+                var finished = task
+                finished.phase = .done
+                return finished
+            }
+        model.refreshed = Date()
+        pause()
+        capture("multi")
+        click(window, NSPoint(x: 22 + 157 + 11, y: 514 - 241))
+        capture("multi-fold")
+        // After folding, both independent roots remain. Inspect the right-hand desktop node.
+        click(window, NSPoint(x: 232, y: 514 - 230))
+        capture("desktop")
+        click(window, NSPoint(x: 335, y: 514 - 74))
+        precondition(opened.last == desktop.id, "The independent desktop thread must be selectable")
         window.orderOut(nil)
         print("AppKit branch click / scroll / Open / missing task OK")
     }

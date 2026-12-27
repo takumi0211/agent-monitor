@@ -48,7 +48,7 @@ The menu bar normally counts running tasks. **!** switches the count to tasks wa
 
 ## Explore a team
 
-- **Follow a thread.** The MacBook represents you. The lead below it uses the source app’s thread title when available. Select another parent in **All** or use the arrows to switch teams.
+- **Follow a thread.** The MacBook represents you. In **All**, independent threads share the first row under your Mac, even when another team is folded. Select a parent and choose **Team** to focus on its descendants. Use the arrows there to switch teams.
 - **Read the branches.** Green means running. Amber flags a request for input. A check mark indicates completion. Hover over a node for its name and summary, or click to inspect it.
 - **Fold a branch.** Use **−** and **+** in the diagram or the chevron in the list. The two views fold independently. **+N** opens [additional tasks](docs/reference.md#diagram-limits).
 - **Set a goal.** Right-click a task to edit its goal or give a subtask a local name. Rename titled parent threads in the source app. **Use automatic summary** clears both local overrides.
