@@ -3,6 +3,8 @@ import Foundation
 
 @MainActor final class Monitor: ObservableObject {
     @Published var rows = [Session]()
+    @Published private(set) var activity = ActivityWindow.Lanes()
+    private(set) var routingRows = [Session]()
     @Published var agyUnavailable = false
     @Published var refreshed: Date?
     let launched = Date()
@@ -60,6 +62,16 @@ import Foundation
     var changed: () -> Void = {}
     var running: Int { rows.filter { $0.phase == .running }.count }
     var waiting: Int { rows.filter(\.attention).count }
+    func apply(_ snapshot: SessionSnapshot) {
+        let tasks = snapshot.visibleTasks
+        let lanes = ActivityWindow.lanes(snapshot.rows, previous: activity, endingAt: snapshot.date)
+        routingRows = snapshot.rows
+        if rows != tasks { rows = tasks }
+        if activity != lanes { activity = lanes }
+        agyUnavailable = snapshot.agyUnavailable
+        refreshed = snapshot.date
+    }
+
     func scan() {
         guard !scanning else { return }
         scanning = true
@@ -68,9 +80,7 @@ import Foundation
         DispatchQueue.global(qos: .utility).async {
             let snapshot = SessionSnapshot.read(at: Date(), links: links, excerpts: excerpts)
             DispatchQueue.main.async {
-                if self.rows != snapshot.rows { self.rows = snapshot.rows }
-                self.agyUnavailable = snapshot.agyUnavailable
-                self.refreshed = snapshot.date
+                self.apply(snapshot)
                 self.scanning = false
                 self.changed()
                 self.summarizeIfNeeded()

@@ -72,7 +72,7 @@ import SwiftUI
                 ForEach(fields) { line($0, height: rowHeight) }
             }
             Spacer(minLength: 6)
-            Text("LAST HOUR").font(.system(size: 10, weight: .medium)).tracking(1.2).foregroundStyle(Color.muted)
+            Text("LAST 24H").font(.system(size: 10, weight: .medium)).tracking(1.2).foregroundStyle(Color.muted)
             timeBar(now: now)
             if let drill {
                 Button(action: drill) {
@@ -164,7 +164,7 @@ import SwiftUI
             .font(.system(size: 10)).monospacedDigit().foregroundStyle(Color.muted)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Activity in the last hour")
+        .accessibilityLabel("Activity in the last 24 hours")
         .accessibilityValue(
             spans.isEmpty ? "No activity" : "\(clock(spans.reduce(0.0) { $0 + $1.duration })) active")
     }

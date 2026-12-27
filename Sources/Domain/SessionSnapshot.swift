@@ -6,6 +6,16 @@ struct SessionSnapshot {
     let rows: [Session]
     let agyUnavailable: Bool
 
+    // Visibility is independent of the provider history used for Activity and routing.
+    var visibleTasks: [Session] {
+        rows.filter { row in
+            switch row.phase {
+            case .running, .waiting, .approval: return true
+            case .done, .failed, .idle, .unknown: return date.timeIntervalSince(row.updated) < 300
+            }
+        }
+    }
+
     static func read(at date: Date, links: [String: String], excerpts: Bool = false) -> Self {
         let agy = scanAgy(now: date)
         let indexed = readClaude(now: date) + readCodex(now: date) + agy.rows

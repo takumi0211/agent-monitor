@@ -28,7 +28,7 @@ The list opens on **All** so unrelated agents remain visible alongside the curre
 | View | What it shows |
 | --- | --- |
 | Team | Direct subagents of the parent selected in the top-right menu |
-| All | All detected sessions, including those without a known parent |
+| All | Running and waiting tasks, plus inactive tasks updated in the last five minutes |
 | Live | Running and waiting tasks |
 | Wait | Requests for input or approval |
 
@@ -48,7 +48,9 @@ Agent reads recent activity from local records. It generally covers the last 24 
 
 An Antigravity CLI print job can start before its index entry exists. Agent checks for an open conversation presence file held by the current user's `agy` process. It merges the live job with the index by conversation ID. An old lock file alone never counts as activity. Agent reads local process arguments to identify print mode and model flags for supported CLIs. It does not persist command lines. The optional expanded summary scope can use the request following a print flag. Unindexed jobs without an identifiable open presence file can be missed.
 
-**Output / min** estimates output tokens from running tasks over the last 60 seconds. The ≥ symbol indicates partial coverage. A dash means the count is unknown. **Activity** combines overlapping intervals per provider over the last hour and can include waiting time. Antigravity estimates rely on step metadata.
+**Output / min** estimates output tokens from running tasks over the last 60 seconds. The ≥ symbol indicates partial coverage. A dash means the count is unknown.
+
+Inactive tasks disappear from the list and tree after five minutes. This leaves the original logs untouched. **Activity** combines overlapping intervals per provider over the last 24 hours and can include waiting time. Antigravity estimates rely on step metadata. On restart, only intervals recoverable from available local logs are shown.
 
 Large logs, delayed writes, missing approvals, format changes, and unexpected exits can affect accuracy. Agent does not infer parent relationships for independently launched CLI processes. Use a local report to link them.
 

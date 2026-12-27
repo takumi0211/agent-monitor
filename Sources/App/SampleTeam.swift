@@ -15,7 +15,7 @@ func sampleTeam() -> [Session] {
     ]
     return team.enumerated().map { i, item in
         let start = now.addingTimeInterval(Double(i * 180 - 2600))
-        let end = item.2 == .done ? now.addingTimeInterval(-710) : now
+        let end = item.2 == .done ? now.addingTimeInterval(-120) : now
         return Session(
             id: "sample-\(i)", provider: item.0, title: item.1, phase: item.2,
             started: start, updated: end, tokens: item.2 == .running ? 460 + i * 57 : nil,

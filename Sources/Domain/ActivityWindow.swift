@@ -1,7 +1,16 @@
 import Foundation
 
 enum ActivityWindow {
-    static let span: TimeInterval = 3600
+    static let span: TimeInterval = 24 * 3600
+
+    typealias Lanes = [Provider: [DateInterval]]
+
+    // Carry only time ranges across scans, even when a CLI process disappears.
+    static func lanes(_ rows: [Session], previous: Lanes = [:], endingAt now: Date) -> Lanes {
+        var ranges = previous
+        for row in rows { ranges[row.provider, default: []].append(contentsOf: row.intervals) }
+        return ranges.mapValues { merge($0, endingAt: now) }
+    }
 
     /// Count overlapping work only once, even when multiple tools ran concurrently.
     static func merge(_ intervals: [DateInterval], endingAt now: Date) -> [DateInterval] {

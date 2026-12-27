@@ -215,7 +215,7 @@ final class ClaudeReader: @unchecked Sendable {
         if let old, old.modified == modified, old.size == size, old.inode == inode { return old.log }
         guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
-        let cutoff = now.addingTimeInterval(-3600)
+        let cutoff = now.addingTimeInterval(-ActivityWindow.span)
         let sidechain = url.deletingLastPathComponent().lastPathComponent == "subagents"
         do {
             let length = try file.seekToEnd()
@@ -324,7 +324,7 @@ final class ClaudeReader: @unchecked Sendable {
             let requested = date("promptedAt") ?? date("startedAt")
             let start = active ? [requested, log.start].compactMap { $0 }.max() : log.start
             let recent = log.usage.values.filter { now.timeIntervalSince($0.0) < 60 && $0.0 <= now }
-            var spans = log.intervals.filter { now.timeIntervalSince($0.end) <= 3600 }
+            var spans = log.intervals.filter { now.timeIntervalSince($0.end) <= ActivityWindow.span }
             if active, let start {
                 let stop = phase == .running ? now : min(updated, now)
                 if start < stop { spans.append(DateInterval(start: start, end: stop)) }

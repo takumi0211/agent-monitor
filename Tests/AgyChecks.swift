@@ -141,15 +141,16 @@ struct AgyChecks {
         let store = try Fixture.index(root, "antigravity")
         store.add(id, now.addingTimeInterval(-2))
         let steps = try Fixture.steps(root, "antigravity", id)
-        steps.step(7, "NULL")
+        steps.step(8, "NULL")
         // An unrelated negative protobuf field precedes the timestamp and usage.
         let data = blob(now.addingTimeInterval(-10), 42)
-        steps.step(6, "X'10" + String(repeating: "FF", count: 9) + "01" + data.dropFirst(2))
-        steps.step(5, "zeroblob(65537)")
-        steps.step(4, "X''")
-        steps.step(3, blob(now.addingTimeInterval(-20), 8))
+        steps.step(7, "X'10" + String(repeating: "FF", count: 9) + "01" + data.dropFirst(2))
+        steps.step(6, "zeroblob(65537)")
+        steps.step(5, "X''")
+        steps.step(4, blob(now.addingTimeInterval(-20), 8))
+        steps.step(3, blob(now.addingTimeInterval(-3700), 100))
         // The scan ends at the first step outside the window, so the last one is not counted.
-        steps.step(2, blob(now.addingTimeInterval(-3700), 100))
+        steps.step(2, blob(now.addingTimeInterval(-86500), 100))
         steps.step(1, blob(now.addingTimeInterval(-30), 1000))
         let rows = readAgy(now: now, base: root)
         precondition(rows.count == 1)
@@ -158,6 +159,7 @@ struct AgyChecks {
             rows[0].intervals == [
                 DateInterval(start: now.addingTimeInterval(-10), end: now),
                 DateInterval(start: now.addingTimeInterval(-20), end: now.addingTimeInterval(-10)),
+                DateInterval(start: now.addingTimeInterval(-80), end: now.addingTimeInterval(-20)),
             ])
         print("NULL / empty / oversized metadata OK")
     }

@@ -37,8 +37,7 @@ import SwiftUI
             panel.behavior = .transient
             panel.animates = false
             if capture {
-                model.rows = sampleTeam()
-                model.refreshed = Date()
+                model.apply(SessionSnapshot(date: Date(), rows: sampleTeam(), agyUnavailable: false))
                 update()
                 return
             }
@@ -131,7 +130,7 @@ import SwiftUI
 
         func focus(_ row: Session) {
             guard let row = model.rows.first(where: { $0.uid == row.uid }) else { return }
-            if focusSession(row.focusTarget(in: model.rows)) {
+            if focusSession(row.focusTarget(in: model.routingRows)) {
                 panel.close()
             } else {
                 model.unavailable = row

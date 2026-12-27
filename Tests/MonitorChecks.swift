@@ -44,7 +44,7 @@ enum MonitorChecks {
         restored.setGoal(approval, "")
         precondition(restored.goal(approval) == "Updated")
 
-        let ranges = [-4500 ... -3000, -3300 ... -2700, -30...20]
+        let ranges = [-87000 ... -85800, -86000 ... -85500, -30...20]
         let clipped = ActivityWindow.merge(
             ranges.map {
                 DateInterval(
@@ -52,6 +52,26 @@ enum MonitorChecks {
                     end: now.addingTimeInterval(Double($0.upperBound)))
             }, endingAt: now)
         precondition(clipped.map(\.duration) == [900, 30])
+        var finished = parent
+        finished.phase = .done
+        finished.updated = now.addingTimeInterval(-299)
+        finished.intervals = [DateInterval(start: now.addingTimeInterval(-7200), end: finished.updated)]
+        let dashboard = Monitor(settings: settings)
+        dashboard.apply(SessionSnapshot(date: now, rows: [finished], agyUnavailable: false))
+        precondition(dashboard.rows.count == 1)
+        let tick = now.addingTimeInterval(1)
+        dashboard.apply(SessionSnapshot(date: tick, rows: [finished], agyUnavailable: false))
+        precondition(dashboard.rows.isEmpty && dashboard.activity[.codex] == finished.intervals)
+        for phase: Phase in [.running, .approval, .waiting, .failed, .idle, .unknown] {
+            var old = finished
+            old.phase = phase
+            let snapshot = SessionSnapshot(date: tick, rows: [old], agyUnavailable: false)
+            precondition(snapshot.visibleTasks.isEmpty == !(phase == .running || old.attention))
+        }
+        dashboard.apply(SessionSnapshot(date: tick, rows: [], agyUnavailable: false))
+        precondition(dashboard.activity[.codex] == finished.intervals)
+        dashboard.apply(SessionSnapshot(date: now.addingTimeInterval(86400), rows: [], agyUnavailable: false))
+        precondition(dashboard.activity[.codex]?.isEmpty == true)
         let cli = LiveCLI(
             pid: 99, started: now.addingTimeInterval(-30),
             model: "gemini-4-neon-xhigh", printing: true, conversation: UUID().uuidString)

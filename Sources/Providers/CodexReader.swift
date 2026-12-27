@@ -265,7 +265,7 @@ private struct Rollout {
             }
         }
         touched = attrs[.modificationDate] as? Date ?? .distantPast
-        ranges.removeAll { now.timeIntervalSince($0.end) > 3600 }
+        ranges.removeAll { now.timeIntervalSince($0.end) > ActivityWindow.span }
         counts.removeAll { now.timeIntervalSince($0.0) > 60 }
         guard offset < size else { return }
         let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
@@ -371,7 +371,7 @@ final class CodexReader: @unchecked Sendable {
             let busy = !log.calls.isEmpty || !log.executing.isEmpty
             let quiet: TimeInterval = phase != .running ? 86400 : busy ? 3600 : 600
             if activePhases.contains(phase), now.timeIntervalSince(seen) > quiet { phase = .unknown }
-            let cutoff = now.addingTimeInterval(-3600)
+            let cutoff = now.addingTimeInterval(-ActivityWindow.span)
             var intervals = log.ranges.filter { $0.end >= cutoff }
             if let start = log.start, activePhases.contains(phase) {
                 let end = phase == .running ? now : stamp

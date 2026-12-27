@@ -87,7 +87,7 @@ private enum AgyReader {
             var end = item.phase == .running ? now : min(item.updated, now)
             for (time, tokens) in samples where time <= now {
                 let age = now.timeIntervalSince(time)
-                if age > 3600 { break }
+                if age > ActivityWindow.span { break }
                 if age <= 60, let tokens { item.tokens = (item.tokens ?? 0) + tokens }
                 if end > time {
                     item.intervals.append(DateInterval(start: max(time, end.addingTimeInterval(-60)), end: end))
@@ -118,7 +118,7 @@ private enum AgyReader {
         }
         stepCache[path] = nil
         let result = read(path, timeout: 50) {
-            decodeSteps(db: $0, recent: now.timeIntervalSince(row.updated) < 3600, now: now)
+            decodeSteps(db: $0, recent: now.timeIntervalSince(row.updated) < ActivityWindow.span, now: now)
         }
         if case .value(let batch) = result, canCache, let before, stamp(path) == before, !active(path) {
             stepCache[path] = CachedSteps(stamp: before, updated: row.updated, readAt: now, batch: batch)
@@ -280,7 +280,7 @@ private enum AgyReader {
         guard sqlite3_prepare_v2(db, sql, -1, &q, nil) == SQLITE_OK, let q else { return nil }
         defer { sqlite3_finalize(q) }
         var first = true
-        let cutoff = now.addingTimeInterval(-3600)
+        let cutoff = now.addingTimeInterval(-ActivityWindow.span)
         var budget = 2_000_000
         while true {
             let code = sqlite3_step(q)

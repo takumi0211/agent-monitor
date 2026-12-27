@@ -1,13 +1,13 @@
 import SwiftUI
 
 struct ActivityChart: View {
-    let rows: [Session]
+    let lanes: ActivityWindow.Lanes
     let now: Date
     @State private var hovered: Provider?
 
     private let span = ActivityWindow.span
     private let labelWidth: CGFloat = 76
-    private let totalWidth: CGFloat = 52
+    private let totalWidth: CGFloat = 61
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -30,7 +30,7 @@ struct ActivityChart: View {
     }
 
     private var headline: String {
-        guard let p = hovered else { return "Last hour" }
+        guard let p = hovered else { return "Last 24h" }
         let total = seconds(merged(p))
         return total > 0 ? "\(p.rawValue) · \(format(total)) active" : "\(p.rawValue) · No activity"
     }
@@ -41,7 +41,7 @@ struct ActivityChart: View {
         let tint: Color =
             p == .agy ? Color(red: 0.64, green: 0.76, blue: 0.83) : p == .claude ? Color.accentInk : Color.ink
         let summary: String =
-            total > 0 ? "\(format(total)) active in the last hour" : "No activity in the last hour"
+            total > 0 ? "\(format(total)) active in the last 24 hours" : "No activity in the last 24 hours"
         return HStack(spacing: 0) {
             Text(p.rawValue)
                 .font(.system(size: 11))
@@ -69,8 +69,8 @@ struct ActivityChart: View {
 
     private var axis: some View {
         ZStack {
-            Text("−60m").frame(maxWidth: .infinity, alignment: .leading)
-            Text("−30m").frame(maxWidth: .infinity, alignment: .center)
+            Text("−24h").frame(maxWidth: .infinity, alignment: .leading)
+            Text("−12h").frame(maxWidth: .infinity, alignment: .center)
             Text("Now").frame(maxWidth: .infinity, alignment: .trailing)
         }
         .font(.system(size: 9)).monospacedDigit()
@@ -100,13 +100,14 @@ struct ActivityChart: View {
     }
 
     private func merged(_ p: Provider) -> [DateInterval] {
-        ActivityWindow.merge(rows.filter { $0.provider == p }.flatMap(\.intervals), endingAt: now)
+        lanes[p] ?? []
     }
 
     private func seconds(_ spans: [DateInterval]) -> TimeInterval { spans.reduce(0) { $0 + $1.duration } }
 
     private func format(_ t: TimeInterval) -> String {
         let s = max(1, Int(t.rounded()))
+        if s >= 3600 { return String(format: "%dh %02dm", s / 3600, s / 60 % 60) }
         return s < 60 ? "\(s)s" : String(format: "%dm %02ds", s / 60, s % 60)
     }
 }
