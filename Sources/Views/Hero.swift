@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Hero: View {
     let rows: [Session]
+    var hourly: Double? = nil
 
     private var active: [Session] { rows.filter { $0.phase == .running } }
     private var waiting: Int { rows.filter { $0.attention }.count }
@@ -32,16 +33,23 @@ struct Hero: View {
             .accessibilityValue(String(active.count))
             .help("現在稼働中のセッション数(Claude Code・Codex・Antigravity の合計)")
 
-            VStack(spacing: 10) {
+            VStack(spacing: 6) {
                 metric(
                     "WAITING", String(waiting),
                     waiting > 0 ? Color(red: 0.97, green: 0.75, blue: 0.40) : Color.muted
                 )
                 .help("承認待ち・入力待ちのセッション数")
+                metric(
+                    "COST/H", hourly.map(Charge.money) ?? "—",
+                    hourly == nil ? .muted : .accentInk
+                )
+                .help(
+                    "Recorded API-equivalent change per hour · rolling window up to 10 min · needs two fresh readings"
+                )
                 metric("TOKEN/S", output, output == "—" ? Color.muted : Color.ink)
                     .help("稼働中セッションの合計出力速度（直近60秒の平均トークン数／秒）。≥ は一部のみ取得できた下限値、— は未取得")
             }
-            .padding(.bottom, 9)
+            .padding(.bottom, 1)
         }
         .frame(width: 340, height: 82)
     }

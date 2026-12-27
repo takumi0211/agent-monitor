@@ -181,12 +181,12 @@ struct Branches: View {
                 } label: {
                     ZStack {
                         Circle().fill(Color(red: 0.095, green: 0.1, blue: 0.095))
-                        Circle().strokeBorder(parent.signal.opacity(0.78), lineWidth: 1.4)
+                        Circle().strokeBorder(parent.signal.opacity(0.78), lineWidth: model.ring(parent))
                         ProviderMark(provider: parent.provider).frame(
                             width: leadSize * 0.68, height: leadSize * 0.68)
                     }.frame(width: leadSize, height: leadSize).shadow(color: parent.signal.opacity(0.24), radius: 7)
                 }.buttonStyle(.plain).position(plot.root)
-                    .help(model.name(parent) + " · " + parent.displayModel)
+                    .help(model.name(parent) + " · " + parent.displayModel + "\n" + model.costHint(parent))
                     .accessibilityLabel("Lead, " + spoken(parent))
                     .accessibilityHint("Shows details")
             }
@@ -223,6 +223,15 @@ struct Branches: View {
                     .position(x: location.x + diameter * 0.38, y: location.y + diameter * 0.38)
                 }
             }
+            Button {
+                model.costMode.toggle()
+            } label: {
+                Image(systemName: model.costMode ? "dollarsign.circle.fill" : "dollarsign.circle")
+                    .font(.system(size: 14)).foregroundStyle(model.costMode ? Color.accentInk : Color.muted)
+                    .frame(width: 26, height: 26).contentShape(Rectangle())
+            }.buttonStyle(.plain).position(x: 18, y: 198)
+                .help("Cost rings · thicker rings mean higher individual cost. Hover for team totals.")
+                .accessibilityLabel("Cost rings").accessibilityValue(model.costMode ? "On" : "Off")
         }.frame(width: 340, height: 216)
             .background(
                 RadialGradient(
@@ -231,7 +240,7 @@ struct Branches: View {
     }
 
     private func spoken(_ node: Session) -> String {
-        model.name(node) + ", " + node.displayModel + ", " + node.phase.label
+        model.name(node) + ", " + node.displayModel + ", " + node.phase.label + ", " + model.costHint(node)
     }
 
     private func leaf(_ node: Session, size: CGFloat) -> some View {
@@ -242,7 +251,8 @@ struct Branches: View {
         } label: {
             ZStack {
                 Circle().fill(Color(red: 0.09, green: 0.095, blue: 0.09))
-                Circle().strokeBorder(node.signal.opacity(selected ? 1 : 0.72), lineWidth: selected ? 2 : 1)
+                Circle().strokeBorder(
+                    node.signal.opacity(selected ? 1 : 0.72), lineWidth: model.ring(node) + (selected ? 0.6 : 0))
                 ProviderMark(provider: node.provider).frame(width: mark, height: mark)
                 if node.attention || node.phase == .done || node.phase == .failed {
                     let symbol =
@@ -261,9 +271,11 @@ struct Branches: View {
             .onHover { track(node.uid, $0) }
             .onDisappear { track(node.uid, false) }
             .help(
-                [model.name(node), model.caption(node), model.goal(node), node.phase.label, node.tool ?? ""].filter
-                { !$0.isEmpty }
-                .joined(separator: "\n")
+                [
+                    model.name(node), model.caption(node), model.goal(node), node.phase.label, node.tool ?? "",
+                    model.costHint(node),
+                ].filter { !$0.isEmpty }
+                    .joined(separator: "\n")
             )
             .accessibilityLabel(spoken(node))
             .accessibilityHint("Shows details")

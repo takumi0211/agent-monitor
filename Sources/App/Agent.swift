@@ -40,6 +40,18 @@ import SwiftUI
             }
             if capture {
                 model.apply(SessionSnapshot(date: Date(), rows: sampleTeam(), agyUnavailable: false))
+                model.work.hourly = 12.84
+                for (i, row) in model.rows.enumerated() {
+                    model.work.rows[row.uid] = WorkRow(
+                        id: row.uid, parent: row.parent, title: row.title, project: "Orchard", summary: "",
+                        model: row.displayModel, start: row.started ?? row.updated, end: row.updated,
+                        status: row.phase.rawValue)
+                    model.work.charges.append(
+                        Charge(
+                            id: row.uid, day: "", model: row.displayModel, amount: Double(i + 1) * 0.34,
+                            estimated: row.provider == .codex))
+                }
+                model.costMode = CommandLine.arguments.contains("--cost-test")
                 update()
                 return
             }

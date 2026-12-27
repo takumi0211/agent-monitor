@@ -71,3 +71,11 @@ A CLI child follows its native parent to the terminal. Codex CLI lookup requires
 ## Diagram limits
 
 The overview reserves space for independent threads before laying out their children and grandchildren in up to 12 columns. A single flat team can show up to 26 direct subagents. Select an intermediate parent and choose **Team** to explore deeper levels. Open **+N** to inspect additional tasks, including deeper descendants.
+
+## Team history and costs
+
+Agent records stable session IDs, parent links, display names, status, model, project labels, summaries or goals, and timestamps in `~/Library/Application Support/AgentLedger/work-v1.sqlite`. Treat this database as private. Titles and goals can contain sensitive text. The index retains the latest record and daily snapshots beyond the live list and 24-hour activity window. To clear the index, quit Agent and Token Ledger and remove the AgentLedger directory, including its WAL files. This also clears manual project overrides. Existing provider logs may populate the index again.
+
+When enabled, Luna can suggest a project from the same masked input it already receives. Otherwise Agent uses the workspace name where possible. A parent without a project can inherit a majority label from its named children. A manual override in a compatible Token Ledger takes precedence.
+
+Costs come from the companion app. Self covers recorded usage linked to the session. Team includes each known descendant once, even after it leaves the live list. Codex session amounts are allocations of daily model and service-tier estimates. Amounts are API equivalents, not bills. The rate uses changes in native daily spending over up to ten minutes and needs at least two fresh samples. A dash means no linked amount, and ≥ marks an incomplete team subtotal. Cache hit is cache reads divided by all input tokens. Older sessions can lack cost or relationship data.

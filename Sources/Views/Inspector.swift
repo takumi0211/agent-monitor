@@ -22,7 +22,7 @@ import SwiftUI
         let goalText: String = goal.isEmpty ? "No goal yet" : goal
         let fields: [Field] = self.fields(now)
         // The panel height is fixed and the subagents button costs about two rows.
-        let rowHeight: CGFloat = fields.count + (drill == nil ? 0 : 2) > 9 ? 16 : 20
+        let rowHeight: CGFloat = fields.count + (drill == nil ? 0 : 2) > 8 ? 16 : 19
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Button(action: back) { Label("Back", systemImage: "chevron.left").contentShape(Rectangle()) }
@@ -68,10 +68,24 @@ import SwiftUI
                 .padding(.top, 4)
 
             TokenStrip(totals: row.totals, scope: "This session").padding(.top, 8)
+            HStack(spacing: 5) {
+                Text("Self").foregroundStyle(Color.muted)
+                Text(model.dollars(row.uid))
+                Spacer()
+                Text("Team").foregroundStyle(Color.muted)
+                Text(model.dollars(row.uid, team: true))
+                Spacer()
+                Text("Hit").foregroundStyle(Color.muted)
+                Text(cacheHit)
+            }.font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(Color.accentInk)
+                .padding(.top, 7).lineLimit(1).minimumScaleFactor(0.7)
+                .help(
+                    "API equivalent · Codex allocated by model and day · ≥ incomplete · Hit = cache reads / all input"
+                )
             Spacer(minLength: 6)
-            VStack(spacing: 0) {
-                ForEach(fields) { line($0, height: rowHeight) }
-            }
+            ScrollView {
+                VStack(spacing: 0) { ForEach(fields) { line($0, height: rowHeight) } }
+            }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: CGFloat(fields.count) * rowHeight)
             Spacer(minLength: 6)
             Text("LAST 24H").font(.system(size: 10, weight: .medium)).tracking(1.2).foregroundStyle(Color.muted)
             timeBar(now: now)
@@ -101,6 +115,10 @@ import SwiftUI
         var id: String { label }
     }
 
+    private var cacheHit: String {
+        guard let input = row.totals.input, let cached = row.totals.cached, input + cached > 0 else { return "—" }
+        return String(format: "%.1f%%", 100 * Double(cached) / Double(input + cached))
+    }
     private func fields(_ now: Date) -> [Field] {
         func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .standard) }
         var result = [Field]()
@@ -109,6 +127,10 @@ import SwiftUI
         }
         if let lastSeen { result.append(Field(label: "Last seen", value: time(lastSeen))) }
         if row.indexPending { result.append(Field(label: "Source", value: "Live process · index pending")) }
+        if model.work.rows[row.uid] != nil {
+            let project = model.work.project(row.uid)
+            result.append(Field(label: "Project", value: project))
+        }
         result.append(Field(label: "Elapsed", value: elapsed))
         if let start = row.started { result.append(Field(label: "Started", value: time(start))) }
         result.append(Field(label: row.phase == .done ? "Finished" : "Last event", value: time(row.updated)))

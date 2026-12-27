@@ -57,6 +57,12 @@ The menu bar normally counts running tasks. **!** switches the count to tasks wa
 
 Open a task to see **IN** (new input, including cache writes), **CACHE** (reused input) and **OUT** (output). Counts use k, M and B and stay visible for ten minutes after completion. Hover over a count for the full number. **≥** marks incomplete coverage and **—** means unavailable.
 
+### Team costs
+
+With a compatible local Token Ledger build, hover over an agent to see its individual and team costs. Click the dollar icon to vary ring thickness with cost. The inspector shows **Self**, **Team**, and the cache hit percentage. **Cost/h** tracks recent API-equivalent spending across providers. Unavailable values appear as a dash.
+
+Agent keeps a [local history of session metadata](docs/reference.md#team-history-and-costs) after completed tasks leave the monitor. Agent works independently. The companion build that writes cost data is separate from this repository.
+
 ## Keep CLI workers under the right thread
 
 Use [the bundled launcher](docs/delegation.md) for new cross-app workers. It records parent and child IDs even when the menu bar app is closed. The guide includes setup for Codex, Claude Code and Antigravity, plus limits for desktop sessions.

@@ -80,7 +80,7 @@ import SwiftUI
                         row: row, model: model, lastSeen: listed(row) ? nil : nav.pinSeen ?? row.updated,
                         back: { nav.close() }, open: { if listed(row) { open(row) } }, drill: drill(row))
                 } else {
-                    Hero(rows: model.rows).frame(height: 82).padding(.top, 10)
+                    Hero(rows: model.rows, hourly: model.work.hourly).frame(height: 82).padding(.top, 10)
                     Spacer()
                     Branches(
                         parent: nav.diagramLead(model.treeRows), hover: nav.hover?.uid,

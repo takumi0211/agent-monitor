@@ -2,6 +2,11 @@ import Combine
 import Foundation
 
 @MainActor final class Monitor: ObservableObject {
+    @Published var work = WorkHistory()
+    @Published var costMode = false
+    var savedRows = [String: WorkRow]()
+    var lastArchive = Date.distantPast
+    let accountingQueue = DispatchQueue(label: "Agent.accounting", qos: .utility)
     @Published var rows = [Session]()
     @Published private(set) var activity = ActivityWindow.Lanes()
     private(set) var routingRows = [Session]()
@@ -98,6 +103,7 @@ import Foundation
             let snapshot = SessionSnapshot.read(at: Date(), links: saved, excerpts: excerpts, launchers: launchers)
             DispatchQueue.main.async {
                 self.apply(snapshot)
+                self.archive(snapshot)
                 self.scanning = false
                 self.changed()
                 self.summarizeIfNeeded()

@@ -10,10 +10,12 @@ struct Brief: Codable {
     var input: String? = nil
     var activity: String? = nil
     var tools: String? = nil
+    var project: String? = nil
 }
 
 enum Luna {
     struct Summary: Decodable {
+        let project: String?
         let index: Int
         let activity: String
         let name: String

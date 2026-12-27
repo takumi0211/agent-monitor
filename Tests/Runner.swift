@@ -8,6 +8,7 @@ struct Runner {
         try LunaCheck.run()
         NavigationChecks.run()
         try MonitorChecks.run()
+        try WorkChecks.run()
         if CommandLine.arguments.contains("--ui") { WindowChecks.run() }
         if CommandLine.arguments.contains("--local") { Checks.main() }
     }
