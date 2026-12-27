@@ -72,7 +72,8 @@ private struct Rollout {
     private mutating func ask(_ next: Phase, call: String?) {
         if let call { pending[call] = next }
         else {
-            // A call already waiting for something else cannot own this request.
+            // A call already waiting for something else cannot own this request. One that ran but has
+            // no output yet still can, because a run that fails in the sandbox may ask to retry.
             let open = calls.keys.filter { !executing.contains($0) && (pending[$0] ?? next) == next }
             anonymous.append((phase: next, calls: Set(open)))
         }

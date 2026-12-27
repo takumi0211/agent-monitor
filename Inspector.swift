@@ -104,7 +104,7 @@ import SwiftUI
         if !row.recentTools.isEmpty {
             result.append(Field(label: "Recent", value: row.recentTools.suffix(4).joined(separator: " · ")))
         }
-        if needsInput { result.append(Field(label: "Input", value: input, strong: true)) }
+        if lastSeen == nil && row.attention { result.append(Field(label: "Input", value: input, strong: true)) }
         if lastSeen == nil && (row.phase == .running || row.tokens ?? 0 > 0) {
             result.append(Field(label: "Output / min", value: speed))
         }
@@ -157,10 +157,8 @@ import SwiftUI
     }
 
     private var elapsed: String { row.duration(at: lastSeen ?? Date()) }
-    private var needsInput: Bool { lastSeen == nil && row.attention }
     private var input: String {
-        guard needsInput else { return "Not needed" }
-        return row.note.isEmpty || row.note.contains("Claude Code ·") || row.note == "Subagent" ? (row.phase == .approval ? "Approval needed" : "Waiting for you") : row.note
+        row.note.isEmpty || row.note.contains("Claude Code ·") || row.note == "Subagent" ? (row.phase == .approval ? "Approval needed" : "Waiting for you") : row.note
     }
     private var speed: String {
         guard let tokens = row.tokens else { return "—" }
@@ -174,8 +172,7 @@ import SwiftUI
         let age = "\(date.formatted(date: .omitted, time: .shortened)) · \(clock(now.timeIntervalSince(date))) ago"
         return model.enabled ? age : age + " · Off"
     }
-    private func clock(_ value: TimeInterval?) -> String {
-        guard let value else { return "—" }
+    private func clock(_ value: TimeInterval) -> String {
         let s = max(0, Int(value))
         if s >= 3600 { return String(format: "%dh %02dm", s / 3600, s % 3600 / 60) }
         return s < 60 ? "\(s)s" : String(format: "%dm %02ds", s / 60, s % 60)

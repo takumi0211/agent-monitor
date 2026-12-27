@@ -19,7 +19,9 @@ struct Navigation {
     }
 
     private(set) var scope: TaskScope = .team
-    private(set) var selected: String?
+    // The team the user picked, and the one shown automatically while there is no such team.
+    private var chosen: String?
+    private var adopted: String?
     private(set) var hover: Hover?
     private(set) var jump: Jump?
     private(set) var pin: Session?
@@ -32,7 +34,7 @@ struct Navigation {
     }
     func lead(_ rows:[Session]) -> Session? {
         let leads = self.leads(rows)
-        if let chosen = leads.first(where:{ $0.uid == selected }) { return chosen }
+        if let known = leads.first(where:{ $0.uid == chosen }) ?? leads.first(where:{ $0.uid == adopted }) { return known }
         let waiting = Set(rows.filter(\.attention).compactMap(\.parent))
         let running = Set(rows.filter { $0.phase == .running }.compactMap(\.parent))
         return leads.first { waiting.contains($0.uid) }
@@ -65,25 +67,31 @@ struct Navigation {
         return rows.first { $0.uid == pin.uid } ?? pin
     }
 
-    mutating func adopt(lead uid:String) { selected = uid }
+    // Keeps an automatic lead stable as phases change, without replacing the user's choice.
+    mutating func adopt(lead uid:String) { adopted = uid }
     mutating func show(_ value:TaskScope) { scope = value; hover = nil; close() }
-    mutating func showTeam(of uid:String) { selected = uid; show(.team) }
+    mutating func showTeam(of uid:String) { chosen = uid; show(.team) }
     mutating func close() { pin = nil; jump = nil }
     // A completed scroll must not replay when the list or popover reappears.
     mutating func finish(_ done:Jump) { if jump == done { jump = nil } }
 
+    // Inspecting from a team counts as choosing it, so a returning lead cannot switch the list.
+    private mutating func inspect(_ row:Session, rows:[Session], seen:Date?) {
+        pin = row
+        pinSeen = seen
+        if activeScope(rows) == .team { chosen = lead(rows)?.uid }
+    }
     // A row is already under the pointer or keyboard focus, so activating it never scrolls.
-    mutating func toggle(_ row:Session, seen:Date?) {
+    mutating func toggle(_ row:Session, rows:[Session], seen:Date?) {
         let closing = pin?.uid == row.uid
         close()
-        if !closing { pin = row; pinSeen = seen }
+        if !closing { inspect(row,rows:rows,seen:seen) }
     }
     // The diagram is replaced by the inspector and may never report the pointer leaving.
     mutating func reveal(_ node:Session, rows:[Session], seen:Date?) {
         hover = nil
         close()
-        pin = node
-        pinSeen = seen
+        inspect(node,rows:rows,seen:seen)
         // An unlisted target would leave a request that fires whenever its row shows up.
         guard filtered(rows).contains(where:{ $0.uid == node.uid }) else { return }
         serial += 1
@@ -126,7 +134,7 @@ struct Navigation {
     private func listed(_ row:Session) -> Bool { model.rows.contains { $0.uid == row.uid } }
     private func toggle(_ row:Session) {
         drafts.prune()
-        nav.toggle(row,seen:model.refreshed)
+        nav.toggle(row,rows:model.rows,seen:model.refreshed)
     }
     private func reveal(_ node:Session) {
         drafts.prune()

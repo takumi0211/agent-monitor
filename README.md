@@ -19,7 +19,7 @@ bash build.sh
 open build/Agent.app
 ```
 
-Click the circular icon in the menu bar. The build script signs the app locally with an ad hoc signature. To keep the app outside the repository, copy `build/Agent.app` to `~/Applications`.
+Click the circular icon in the menu bar. Quit any running copy before replacing it. The build script signs the app locally with an ad hoc signature. To install outside the repository, run `bash build.sh "$HOME/Applications"`. The installer verifies the staged bundle, swaps it into place on the same volume, and checks the signature again.
 
 ## Find tasks that need attention
 
@@ -32,7 +32,7 @@ The menu bar shows the number of running tasks. When a task needs input or appro
 | Live | Running and waiting tasks |
 | Wait | Requests for input or approval |
 
-Select a branch or a row to inspect a task. Choose **View subagents** to explore its team, or **Back** to return to the overview. **Open** tries to bring the relevant thread, terminal, or app forward. It may only find the app, especially after a CLI process exits.
+Select a branch or a row to inspect a task. Choose **View subagents** to explore its team, or **Back** to return to the overview. **Open** tries to bring the relevant thread, terminal, or app forward. A CLI child follows its native parent to the terminal. Codex CLI lookup requires a single matching process with the session log open. An exited process or an ambiguous match can prevent navigation. If macOS Accessibility access is available, Agent can also raise a matching window by title. Monitoring does not require that permission.
 
 The diagram shows up to 26 subagents, prioritizing waiting and running tasks. Green means running, amber means waiting, a check mark means complete, and an outline means idle or unknown. The list shows the full team.
 
@@ -54,9 +54,9 @@ Large logs, delayed writes, missing approvals, format changes, and unexpected ex
 
 Open the info panel and enable **Luna summaries** to generate short task names and goals. Agent uses your authenticated Codex CLI and its usage allowance. This requires access to `gpt-6-luna`. Existing preferences carry over across upgrades.
 
-**Keep summaries off for sensitive work.** When enabled, Agent sends the title and opening request excerpt (up to 320 characters each) and up to three recent tool names through Codex CLI. Antigravity summaries use the title only. Agent attempts to mask URLs, email addresses, paths, and credentials, but sensitive text can remain. It omits full conversations and tool output. Disabling summaries does not cancel an in-flight request.
+**Keep summaries off for sensitive work.** When enabled, Agent sends the title and opening request excerpt (up to 320 characters each) and up to three recent tool names through Codex CLI. Antigravity summaries use the title only. Agent attempts to mask URLs, email addresses, paths, and credentials, but sensitive text can remain. Fully masked requests are skipped. It omits full conversations and tool output. Disabling summaries does not cancel an in-flight request.
 
-Agent batches up to 20 tasks and waits at least five minutes between attempts for the same task. It skips tasks with manual or directly reported goals. Changes to logs or tool names alone do not trigger another summary when the masked title and request are unchanged. Repeated failures increase the retry delay up to one hour.
+Agent batches up to 20 tasks and waits at least five minutes between attempts for the same task. It skips tasks with manual or directly reported goals. Changes to logs or tool names alone do not trigger another summary when the masked title and request are unchanged. Repeated failures increase the retry delay up to one hour. Inactive tasks stop retrying after three failed attempts for the same input.
 
 Summaries are cached in user preferences and may be inaccurate. The summarizer runs in a temporary directory in read-only, ephemeral mode with user configuration, shell tools, apps, hooks, and web search disabled. It cannot approve requests.
 
@@ -79,9 +79,15 @@ Reports live in `~/Library/Application Support/Agent/Reports` and apply only to 
 ```sh
 bash test.sh          # Run synthetic fixtures
 bash test.sh --local  # Also check local history, requires at least one session
+bash test.sh --ui     # Exercise a real AppKit window with fictional tasks
+bash Scripts/check-install.sh  # After building, verify fresh install and replacement
 ```
 
 Use fictional tasks when filing an issue. Logs, reports, and cached summaries can contain personal information. To produce a sample screenshot, run `build/Agent.app/Contents/MacOS/Agent --capture` after building. It writes `preview.png` using fictional data.
+
+## Development
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the source layout, test modes, and release checks.
 
 ## License
 

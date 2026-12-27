@@ -137,6 +137,46 @@ struct LunaCheck {
         precondition(!partial.pending(running))
     }
 
+    static func batches() {
+        let launched = base.addingTimeInterval(-60)
+        let rows = (0..<25).map { row("Request \($0)",id:"\($0)") }
+        var retry = Luna.Retry(), attempts = [String:Date](), briefs = [String:Brief]()
+        func ids(_ later: TimeInterval, _ goals: [String:String] = [:]) -> [String] {
+            Luna.batch(rows,briefs:briefs,goals:goals,attempts:attempts,retry:retry,launched:launched,
+                       now:base.addingTimeInterval(later)).map(\.id)
+        }
+        // At most 20 tasks go out at once, in list order, without those that have a goal.
+        precondition(ids(0) == (0..<20).map(String.init))
+        precondition(ids(0,[rows[0].uid:"Manual"]) == (1..<21).map(String.init))
+
+        // The first task is missing from the reply; the rest follow at once and it returns later.
+        for row in rows.prefix(20) { attempts[row.uid] = base }
+        for row in rows[1..<20] { briefs[row.uid] = brief(row) }
+        retry.record(Array(rows.prefix(20)),briefs,now:base)
+        precondition(ids(5) == (20..<25).map(String.init))
+        precondition(ids(300) == ["0"] + (20..<25).map(String.init))
+
+        // An entirely failed call holds back every task.
+        retry.record(Array(rows[20...]),[:],now:base)
+        precondition(ids(299).isEmpty && ids(300).count == 6)
+    }
+
+    // Replies arrive up to 80 seconds late, when the list may have moved on.
+    static func lateReplies() {
+        let a = row("Request A"), b = row("Request B",id:"two")
+        let replies = [a.uid:brief(a),b.uid:brief(b)]
+        func kept(_ rows: [Session], _ goals: [String:String] = [:]) -> Set<String> {
+            Set(Luna.usable(replies,rows:rows,goals:goals).keys)
+        }
+        precondition(kept([a,b]) == [a.uid,b.uid])
+        precondition(kept([b]) == [b.uid])
+        precondition(kept([a,b],[a.uid:"Manual"]) == [b.uid])
+        var reported = a
+        reported.goal = "Reported"
+        precondition(kept([reported,b]) == [b.uid])
+        precondition(kept([row("Request C"),b]) == [b.uid])
+    }
+
     static func privacy() {
         // Every sample hides these words.
         let hidden = ["alpha","bravo","charlie","short-test-123"]
@@ -172,6 +212,13 @@ struct LunaCheck {
             #"パスワードは alpha bravo です"#,
             #"パスワードを alpha に変更"#,
             #"Change the password to alpha bravo"#,
+            #"Change the staging password to alpha"#,
+            #"Set root password to alpha"#,
+            #"Update the password to alpha bravo"#,
+            #"Rotate the API key to alpha"#,
+            #"Change `password` to alpha bravo"#,
+            #"Change the password for staging to alpha"#,
+            #"The password on staging is alpha"#,
             #"postgres://alpha:bravo@charlie/db"#,
             #"sk-alpha ghp_bravo"#,
             #"open "/Users/alpha/bravo charlie/file""#,
@@ -219,6 +266,8 @@ struct LunaCheck {
     static func run() throws {
         privacy()
         pendingRetries()
+        batches()
+        lateReplies()
         let sample = Luna.clean("https://example.org hello@example.org /Users/name/documents api_key=example")
         precondition(!sample.contains("example") && !sample.contains("/Users/"))
         var draft = TaskDraft(row:row("A"),name:"Initial",goal:"Reported")

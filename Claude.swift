@@ -16,7 +16,7 @@ private struct ClaudeLog {
     var cli = true
     var requestText = ""
     var recentTools: [String] = []
-    var tools = [String:String]()
+    var tools = [String:(name: String, opened: Date)]()
     var start: Date?
     var end: Date?
     var metaStart: Date?
@@ -25,6 +25,11 @@ private struct ClaudeLog {
     var usage: [String: (Date, Int)] = [:]
 
     var title: String? { custom ?? ai }
+
+    // Sorted names of open calls. A call opened before the current process started can never finish.
+    func openTools(since began: Date?) -> [String] {
+        tools.values.filter { $0.opened >= began ?? .distantPast }.map { $0.name }.sorted()
+    }
 
     // Only a short request excerpt stays in RAM. Do not collect tool payloads or assistant text.
     // May be called repeatedly with successive chunks of the same file.
@@ -74,8 +79,9 @@ private struct ClaudeLog {
             } else if kind == "assistant" {
                 for block in message?["content"] as? [ClaudeJSON] ?? [] {
                     if block["type"] as? String == "tool_use", let id = block["id"] as? String, let name = block["name"] as? String {
-                        tools[id] = String(name.prefix(48))
-                        recentTools = Array((recentTools + [String(name.prefix(48))]).suffix(6))
+                        let label = String(name.prefix(48))
+                        tools[id] = (name: label, opened: time)
+                        recentTools = Array((recentTools + [label]).suffix(6))
                     }
                 }
                 if let opened = metaStart {
@@ -264,7 +270,8 @@ final class ClaudeReader: @unchecked Sendable {
             case "error", "failed": phase = .failed
             default: break
             }
-            if d != nil && log.tools.values.contains("AskUserQuestion") && (phase == .running || phase == .waiting) { phase = .waiting }
+            let tools = log.openTools(since: starts[id])
+            if d != nil && tools.contains("AskUserQuestion") && (phase == .running || phase == .waiting) { phase = .waiting }
             let active = phase == .running || phase == .approval || phase == .waiting
             // Idle process heartbeats are not completion events.
             let heartbeat = date("statusUpdatedAt") ?? date("updatedAt") ?? .distantPast
@@ -289,53 +296,58 @@ final class ClaudeReader: @unchecked Sendable {
                                   intervals: spans, pid: d?["pid"] as? Int32, cwd: cwd,
                                   note: d == nil ? "Claude Code · Local history" : "Claude Code · Session status",
                                   cli: (d?["entrypoint"] as? String).map { $0 != "claude-desktop" } ?? log.cli,
-                                  tool: active ? log.tools.values.sorted().first : nil,recentTools:log.recentTools,request:log.requestText))
+                                  tool: active ? tools.first : nil,recentTools:log.recentTools,request:log.requestText))
         }
         let parents = Dictionary(output.map { ($0.id,$0) }, uniquingKeysWith: { a,_ in a })
         for file in files {
             let base = file.deletingPathExtension()
             guard let owner = parents[base.lastPathComponent] else { continue }
-            // Children may outlive the parent's turn, so only the parent's process matters, not its phase.
-            let alive = ids.contains(owner.id)
-            guard alive || owner.updated >= cutoff else { continue }
-            let directory = base.appendingPathComponent("subagents")
-            for meta in list(directory) where meta.lastPathComponent.hasSuffix(".meta.json") {
-                guard let modified = try? meta.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
-                      modified >= cutoff || alive,
-                      let data = try? Data(contentsOf: meta), data.count < 65536,
-                      let d = try? JSONSerialization.jsonObject(with:data) as? ClaudeJSON,
-                      (d["spawnDepth"] as? Int ?? 1) == 1 else { continue }
-                let url = meta.deletingPathExtension().deletingPathExtension().appendingPathExtension("jsonl")
-                guard let child = log(url,now:now), let stamp = child.end, stamp >= cutoff else { continue }
-                let finished = d["finished"] as? Bool == true
-                // Nothing is logged while a tool runs, so an open call earns a longer grace period.
-                let quiet: TimeInterval = child.tools.isEmpty ? 90 : 600
-                let phase: Phase
-                switch child.phase {
-                case .done, .failed, .idle: phase = child.phase // The child's own log outranks "finished".
-                default:
-                    if finished { phase = .idle }
-                    else {
-                        // A child silent since before this process started died with the previous process.
-                        let current = starts[owner.id].map { stamp >= $0 } ?? false
-                        phase = current && now.timeIntervalSince(stamp) < quiet ? .running : .unknown
-                    }
-                }
-                let task = (d["description"] as? String) ?? (d["agentType"] as? String) ?? "Subagent"
-                let childID = owner.id + "/" + url.deletingPathExtension().lastPathComponent
-                var intervals = child.intervals
-                if phase == .running, let start = child.start, start < now { intervals.append(DateInterval(start:start,end:now)) }
-                let tokens = child.usage.values.filter { now.timeIntervalSince($0.0) < 60 }
-                output.append(Session(id:childID, provider:.claude, title:String(task.prefix(88)), phase:phase,
-                                      started:child.start, updated:stamp, tokens:tokens.isEmpty ? nil : tokens.reduce(0){$0 + $1.1},
-                                      intervals:intervals,pid:owner.pid,cwd:owner.cwd,note:"Subagent",cli:owner.cli,
-                                      parent:Provider.claude.rawValue + owner.id, tool:phase == .running ? child.tools.values.sorted().first : nil,recentTools:child.recentTools,request:child.requestText))
-            }
+            output += children(of: owner, in: base.appendingPathComponent("subagents"), now: now, cutoff: cutoff)
         }
         return output.sorted { $0.updated > $1.updated }.enumerated().compactMap { i, item in
             let active = item.phase == .running || item.phase == .waiting || item.phase == .approval
             return i < 3 || item.updated >= cutoff || active ? item : nil
         }
+    }
+
+    private func children(of owner: Session, in directory: URL, now: Date, cutoff: Date) -> [Session] {
+        // Children may outlive the parent's turn, so only the parent's process matters, not its phase.
+        let began = starts[owner.id]
+        guard began != nil || owner.updated >= cutoff else { return [] }
+        var output: [Session] = []
+        for meta in list(directory) where meta.lastPathComponent.hasSuffix(".meta.json") {
+            guard let modified = try? meta.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
+                  modified >= cutoff || began != nil,
+                  let data = try? Data(contentsOf: meta), data.count < 65536,
+                  let d = try? JSONSerialization.jsonObject(with:data) as? ClaudeJSON,
+                  (d["spawnDepth"] as? Int ?? 1) == 1 else { continue }
+            let url = meta.deletingPathExtension().deletingPathExtension().appendingPathExtension("jsonl")
+            guard let child = log(url,now:now), let stamp = child.end, stamp >= cutoff else { continue }
+            let tools = child.openTools(since: began)
+            let phase: Phase
+            switch child.phase {
+            case .done, .failed, .idle: phase = child.phase // The child's own log outranks "finished".
+            default:
+                if d["finished"] as? Bool == true { phase = .idle }
+                else {
+                    // A child silent since before this process started died with the previous process.
+                    let current = began.map { stamp >= $0 } ?? false
+                    // Nothing is logged while a tool runs, so an open call earns a longer grace period.
+                    let quiet: TimeInterval = tools.isEmpty ? 90 : 600
+                    phase = current && now.timeIntervalSince(stamp) < quiet ? .running : .unknown
+                }
+            }
+            let task = (d["description"] as? String) ?? (d["agentType"] as? String) ?? "Subagent"
+            let childID = owner.id + "/" + url.deletingPathExtension().lastPathComponent
+            var intervals = child.intervals
+            if phase == .running, let start = child.start, start < now { intervals.append(DateInterval(start:start,end:now)) }
+            let tokens = child.usage.values.filter { now.timeIntervalSince($0.0) < 60 }
+            output.append(Session(id:childID, provider:.claude, title:String(task.prefix(88)), phase:phase,
+                                  started:child.start, updated:stamp, tokens:tokens.isEmpty ? nil : tokens.reduce(0){$0 + $1.1},
+                                  intervals:intervals,pid:owner.pid,cwd:owner.cwd,note:"Subagent",cli:owner.cli,
+                                  parent:Provider.claude.rawValue + owner.id, tool:phase == .running ? tools.first : nil,recentTools:child.recentTools,request:child.requestText))
+        }
+        return output
     }
 }
 

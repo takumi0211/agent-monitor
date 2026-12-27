@@ -53,18 +53,18 @@ struct NavigationChecks {
         nav.show(.all)
         nav.track(a.uid,.row,inside:true)
         let list = nav.listID(rows)
-        nav.toggle(a,seen:base)
+        nav.toggle(a,rows:rows,seen:base)
         precondition(nav.pin?.uid == a.uid && nav.jump == nil && nav.hover?.uid == a.uid)
         precondition(nav.scope == .all && nav.listID(rows) == list)
-        nav.toggle(b,seen:base)
+        nav.toggle(b,rows:rows,seen:base)
         precondition(nav.pin?.uid == b.uid && nav.jump == nil)
-        nav.toggle(b,seen:base)
+        nav.toggle(b,rows:rows,seen:base)
         precondition(nav.pin == nil && nav.jump == nil)
 
         // A row click cancels a pending branch scroll.
         nav.reveal(a,rows:rows,seen:base)
         precondition(nav.jump?.uid == a.uid)
-        nav.toggle(b,seen:base)
+        nav.toggle(b,rows:rows,seen:base)
         precondition(nav.jump == nil && nav.pin?.uid == b.uid)
     }
 
@@ -132,6 +132,31 @@ struct NavigationChecks {
         precondition(nav.lead(rows)?.id == "blocked")
         nav.adopt(lead:rows[1].uid)
         precondition(nav.lead(rows)?.id == "busy")
+
+        // A chosen lead that is missing for one scan comes back; until then the fallback is stable.
+        nav.showTeam(of:rows[0].uid)
+        let partial = Array(rows.dropFirst())
+        precondition(nav.lead(partial)?.id == "busy")
+        nav.adopt(lead:rows[2].uid)
+        precondition(nav.lead(partial)?.id == "blocked")
+        precondition(nav.lead(rows)?.id == "idle")
+
+        // Opening a branch, row or lead of the fallback team keeps it when the chosen lead returns.
+        nav.adopt(lead:rows[1].uid)
+        var branch = nav, click = nav, lead = nav
+        branch.revealBranch(rows[4],rows:partial,seen:base)
+        click.toggle(rows[4],rows:partial,seen:base)
+        lead.reveal(rows[1],rows:partial,seen:base)
+        for opened in [branch,click,lead] {
+            precondition(opened.lead(rows)?.id == "busy" && opened.filtered(rows).map(\.id) == ["r"])
+            precondition(opened.listID(rows) == opened.listID(partial))
+        }
+        precondition(branch.jump?.uid == rows[4].uid)
+
+        // In other lists the inspected task says nothing about the team.
+        nav.show(.all)
+        nav.toggle(rows[4],rows:partial,seen:base)
+        precondition(nav.lead(rows)?.id == "idle")
     }
 
     static func pinsAndLists() {
@@ -139,7 +164,7 @@ struct NavigationChecks {
         let child = rows[2], later = base.addingTimeInterval(5)
         var nav = Navigation()
         nav.adopt(lead:rows[0].uid)
-        nav.toggle(child,seen:base)
+        nav.toggle(child,rows:rows,seen:base)
         rows[2].phase = .done
         nav.refresh(rows,at:later)
         precondition(nav.pin?.phase == .done && nav.pinSeen == later)
@@ -154,8 +179,9 @@ struct NavigationChecks {
         precondition(nav.filtered(rows).map(\.id) == ["nested"])
         nav.show(.all)
         let allID = nav.listID(rows)
-        nav.adopt(lead:rows[0].uid)
-        precondition(nav.listID(rows) == allID)
+        nav.showTeam(of:rows[0].uid)
+        nav.show(.all)
+        precondition(nav.lead(rows)?.id == "lead" && nav.listID(rows) == allID)
     }
 
     static func drafts() {

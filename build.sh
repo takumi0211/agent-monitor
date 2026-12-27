@@ -3,6 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p "${1:-build}"
 dest="$(cd "${1:-build}" && pwd -P)"
+if pgrep -x Agent >/dev/null && ps -ax -o command= | grep -Fx "$dest/Agent.app/Contents/MacOS/Agent" >/dev/null; then
+    echo "Quit the running Agent at $dest before replacing it." >&2
+    exit 1
+fi
 stage="$(mktemp -d "$dest/.agent.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 app="$stage/Agent.app"

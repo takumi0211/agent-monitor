@@ -19,13 +19,14 @@ enum Luna {
     // Failure state shared by all tasks, plus consecutive misses per task and input.
     struct Retry {
         static let finishedLimit = 3
+        static let longestDelay: TimeInterval = 3600
         private(set) var failures = 0
         private(set) var next = Date.distantPast
         private var misses = [String:(input:String,count:Int)]()
 
         // 5, 10, 20, 40, then at most 60 minutes.
         static func delay(_ count: Int) -> TimeInterval {
-            min(3600, Luna.interval * pow(2, Double(min(max(count,1),5) - 1)))
+            min(longestDelay, Luna.interval * pow(2, Double(min(max(count,1),5) - 1)))
         }
 
         // Misses only count against the input that caused them.
@@ -45,6 +46,10 @@ enum Luna {
             guard now >= next, !exhausted(row) else { return false }
             guard let last else { return true }
             return now.timeIntervalSince(last) >= Self.delay(count(row))
+        }
+
+        mutating func retainListed(_ ids: Set<String>) {
+            misses = misses.filter { ids.contains($0.key) }
         }
 
         mutating func record(_ batch: [Session], _ values: [String:Brief], now: Date) {
@@ -103,12 +108,39 @@ enum Luna {
         return !matches(prior,row) && now.timeIntervalSince(prior.date) >= interval
     }
 
+    // Manual and reported goals make a summary unnecessary.
+    private static func hasGoal(_ row: Session, _ goals: [String:String]) -> Bool {
+        row.goal != nil || goals[row.uid] != nil
+    }
+
+    private static func needsSummary(_ row: Session, briefs: [String:Brief], goals: [String:String], launched: Date, now: Date) -> Bool {
+        !hasGoal(row,goals) && wants(row,prior:briefs[row.uid],launched:launched,now:now)
+    }
+
+    // A task can disappear, change its request or gain a goal while the CLI is working.
+    static func usable(_ replies: [String:Brief], rows: [Session], goals: [String:String]) -> [String:Brief] {
+        var result = [String:Brief]()
+        for row in rows where !hasGoal(row,goals) {
+            if let brief = replies[row.uid], matches(brief,row) { result[row.uid] = brief }
+        }
+        return result
+    }
+
+    // The tasks to send now, in list order.
+    static func batch(_ rows: [Session], briefs: [String:Brief], goals: [String:String], attempts: [String:Date],
+                      retry: Retry, launched: Date, now: Date) -> [Session] {
+        guard now >= retry.next else { return [] }
+        return Array(rows.lazy.filter { row in
+            needsSummary(row,briefs:briefs,goals:goals,launched:launched,now:now)
+                && retry.allows(row,last:attempts[row.uid],now:now)
+        }.prefix(20))
+    }
+
     // True while a task whose last attempt failed is still due for another one.
     static func retryRemains(_ rows: [Session], briefs: [String:Brief], goals: [String:String], retry: Retry, launched: Date) -> Bool {
         rows.contains { row in
             // The distant date skips the timing checks: a delayed retry still remains.
-            row.goal == nil && goals[row.uid] == nil && retry.pending(row)
-                && wants(row,prior:briefs[row.uid],launched:launched,now:.distantFuture)
+            retry.pending(row) && needsSummary(row,briefs:briefs,goals:goals,launched:launched,now:.distantFuture)
         }
     }
 
@@ -121,7 +153,9 @@ enum Luna {
         let name = #"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]*\#(key)[A-Za-z0-9_.-]*(?:[ _-](?:key|token|id|value|code|string)(?![A-Za-z]))*"#
         // An unterminated quote extends to the end, because inputs may already be cut.
         let quoted = #"(?:(?<esc>\\+["'`])[\s\S]*?(?:(?<!\\)\k<esc>|\z)|(?:"(?:[^"\\]|\\[\s\S])*+"?|'(?:[^'\\]|\\[\s\S])*+'?|`[^`]*+`?|\\["'])+)"#
-        let separator = #"[\\"'`*\]]*(?:\s*\([^)\r\n]{0,40}\))?(?:\s+for\s+[^\r\n=:：＝|]{1,60}?)?\s*(?:=>|:=|[=:：＝|]|\s(?:is|was)(?:\s*[=:：＝]|\s))\s*"#
+        // "password for staging", "token on the server"
+        let qualifier = #"(?:\s+(?:for|on|of|in)\s+[^\r\n=:：＝|]{1,60}?)?"#
+        let separator = #"[\\"'`*\]]*(?:\s*\([^)\r\n]{0,40}\))?\#(qualifier)\s*(?:=>|:=|[=:：＝|]|\s(?:is|was)(?:\s*[=:：＝]|\s))\s*"#
         // Quoted text, a YAML block, a list or object, otherwise the rest of the line.
         let value = #"(?:\#(quoted)|[|>][+-]?[ \t]*(?:\r?\n[ \t]+[^\r\n]*)+|[\[\{][^\]\}]*[^\r\n]*|[^\r\n]*)"#
         let patterns = [
@@ -130,7 +164,8 @@ enum Luna {
             #"(?i)\#(name)\#(separator)\#(value)"#,
             #"(?i)(?<![A-Za-z0-9-])--?[A-Za-z0-9-]*\#(key)[A-Za-z0-9-]*[\\"'`]*[\s,]+(?:\#(quoted)|\S+)"#,
             #"(?i)\#(name)\s+\#(quoted)"#,
-            #"(?i)(?<![A-Za-z])(?:set|change|reset)\s+(?:(?:the|my)\s+)?\#(name)\s+to\s+\#(value)"#,
+            // "Change the password to …". Also hides harmless text, which is the safer mistake.
+            #"(?i)\#(name)[\\"'`*]*\#(qualifier)\s+to\s+\#(value)"#,
             #"(?i)\#(japanese)\s*[はをが]\s*[「『]?[!-~][ -~]*"#,
             #"(?<!\S)(?:-u|--user)[\s=]+(?:\#(quoted)|\S+:\S+)"#,
             #"(?i)(?<![A-Za-z0-9])bearer[\s:=]+(?:\#(quoted)|\S+)"#,
@@ -258,15 +293,12 @@ extension Monitor {
 
     func summarizeIfNeeded() {
         refreshSummaryFailed()
-        guard enabled,!summarizing, !CommandLine.arguments.contains("--capture") else { return }
+        guard enabled, !summarizing, !CommandLine.arguments.contains("--capture") else { return }
         let now = Date()
-        guard now >= lunaRetry.next else { return }
-        let batch = Array(rows.filter { row in
-            row.goal == nil && goals[row.uid] == nil
-                && Luna.wants(row,prior:briefs[row.uid],launched:launched,now:now)
-                && lunaRetry.allows(row,last:attempts[row.uid],now:now)
-        }.prefix(20))
+        let batch = Luna.batch(rows,briefs:briefs,goals:goals,attempts:attempts,retry:lunaRetry,launched:launched,now:now)
         guard !batch.isEmpty else { return }
+        // Attempts older than the longest delay no longer hold anything back.
+        attempts = attempts.filter { now.timeIntervalSince($0.value) < Luna.Retry.longestDelay }
         for row in batch { attempts[row.uid] = now }
         summarizing = true
         DispatchQueue.global(qos:.utility).async {
@@ -275,15 +307,15 @@ extension Monitor {
                 let finished = Date()
                 self.summarizing = false
                 self.lunaRetry.record(batch,summaries,now:finished)
+                let listed = Set(self.rows.map(\.uid))
+                self.lunaRetry.retainListed(listed)
                 defer { self.refreshSummaryFailed() }
                 guard self.enabled else { return }
-                // The request may have changed while the CLI was working.
-                let current = Dictionary(self.rows.map { ($0.uid,$0) },uniquingKeysWith:{ first,_ in first })
-                let fresh = summaries.filter { item in current[item.key].map { Luna.matches(item.value,$0) } ?? true }
+                let fresh = Luna.usable(summaries,rows:self.rows,goals:self.goals)
                 guard !fresh.isEmpty else { return }
                 // Listed tasks keep their summary past a day; dropping it would only buy the same one again.
                 self.briefs = self.briefs.merging(fresh) { _,new in new }
-                    .filter { current[$0.key] != nil || finished.timeIntervalSince($0.value.date) < 86400 }
+                    .filter { listed.contains($0.key) || finished.timeIntervalSince($0.value.date) < 86400 }
                 self.persistBriefs()
             }
         }

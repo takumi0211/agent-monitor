@@ -1,0 +1,22 @@
+name: macOS
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run offline regression tests
+        run: bash test.sh
+      - name: Build and verify the app
+        run: bash build.sh
+      - name: Check upgrades and the report CLI
+        run: bash Scripts/check-install.sh

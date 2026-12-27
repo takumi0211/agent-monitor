@@ -133,6 +133,22 @@ struct EventChecks {
         expect("same process", try child(open, began: 70)?.phase, .running)
         expect("child active after resume", try child(open + [user(20, "More"), use(10, "u")], began: 30)?.phase, .running)
         expect("ended before resume", try child([user(800, "Work"), reply(60)], began: 30)?.phase, .done)
+
+        // A call the old process left open neither extends the grace period nor names the tool.
+        let resumed = [user(800, "Work"), use(200, "t", "Old"), use(140, "u", "Young")]
+        let orphan = try child(resumed + [result(130, "u")], began: 150)
+        expect("orphan call ignored", orphan?.phase, .unknown)
+        expect("  tool", orphan?.tool, nil)
+        let open2 = try child(resumed, began: 150)
+        expect("new call beside an orphan", open2?.phase, .running)
+        expect("  tool", open2?.tool, "Young")
+
+        let question = [user(800, "Go"), use(200, "q", "AskUserQuestion")]
+        for (began, phase, tool) in [(3600, .waiting, "AskUserQuestion"), (150, .running, nil)] as [(Double, Phase, String?)] {
+            let parent = try claude(status: "busy", parent: question, began: began).parent
+            expect("parent question, process age \(Int(began))s", parent?.phase, phase)
+            expect("  tool", parent?.tool, tool)
+        }
     }
 
     static func claudeCache() throws {
@@ -293,6 +309,12 @@ struct EventChecks {
         try check("input call cannot own approval",
                   [call(95, "a", "alpha"), call(90, "c", "request_user_input"), ask, output(70, "a")],
                   .waiting, "request_user_input")
+
+        // A run that failed in the sandbox can ask again under the same call.
+        let retried = [call(95, "a", "alpha"), event(90, "exec_command_begin", "a"), event(85, "exec_command_end", "a"), ask]
+        try check("retry after a failed run", retried, .approval, "alpha")
+        try check("retry begins", retried + [event(70, "exec_command_begin", "a")], .running, "alpha")
+        try check("retry beside a parallel call", retried + [call(75, "b", "beta")], .approval, "alpha")
     }
 
     static func codexTurns() throws {
