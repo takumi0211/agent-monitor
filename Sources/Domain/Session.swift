@@ -35,6 +35,7 @@ struct Session: Identifiable, Hashable {
     var indexPending = false
     // The original app's label, separate from any report or generated fallback.
     var threadTitle: String?
+    var codexLauncher: String?
     var sourceTitle: String? {
         guard parent == nil, let threadTitle, !threadTitle.isEmpty else { return nil }
         return threadTitle

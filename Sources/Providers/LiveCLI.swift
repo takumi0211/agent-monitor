@@ -9,6 +9,7 @@ struct LiveCLI {
     let printing: Bool
     let conversation: String?
 
+    var codexThread: String?
     var request = ""
 
     static func scan(excerpts: Bool = false) -> [LiveCLI] {
@@ -32,11 +33,12 @@ struct LiveCLI {
             let flags = flags(pid, excerpts: excerpts)
             return Self(
                 pid: pid, started: Date(timeIntervalSince1970: Double(info.pbi_start_tvsec)),
-                model: flags.0, printing: flags.1, conversation: conversation, request: flags.2)
+                model: flags.0, printing: flags.1, conversation: conversation, codexThread: flags.3,
+                request: flags.2)
         }
     }
 
-    private static func claudeFlags(_ pid: pid_t, excerpts: Bool) -> (String?, Bool, String)? {
+    private static func claudeFlags(_ pid: pid_t, excerpts: Bool) -> (String?, Bool, String, String?)? {
         var path = [CChar](repeating: 0, count: 4096)
         guard proc_pidpath(pid, &path, 4096) > 0 else { return nil }
         let executable = String(cString: path)
@@ -44,14 +46,14 @@ struct LiveCLI {
         return flags(pid, excerpts: excerpts)
     }
 
-    private static func flags(_ pid: pid_t, excerpts: Bool) -> (String?, Bool, String) {
+    private static func flags(_ pid: pid_t, excerpts: Bool) -> (String?, Bool, String, String?) {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
         var count = Int(ARG_MAX)
         var bytes = [UInt8](repeating: 0, count: count)
-        guard sysctl(&mib, 3, &bytes, &count, nil, 0) == 0, count > 4 else { return (nil, false, "") }
-        // Parse exactly argc entries. The environment following argv is never decoded.
+        guard sysctl(&mib, 3, &bytes, &count, nil, 0) == 0, count > 4 else { return (nil, false, "", nil) }
+        // Parse exactly argc entries. Only print jobs can inherit a thread link.
         let argc = bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
-        guard argc > 0, let zero = bytes[4..<count].firstIndex(of: 0) else { return (nil, false, "") }
+        guard argc > 0, let zero = bytes[4..<count].firstIndex(of: 0) else { return (nil, false, "", nil) }
         var start = zero
         while start < count && bytes[start] == 0 { start += 1 }
         var model: String?
@@ -59,7 +61,7 @@ struct LiveCLI {
         var request = ""
         var promptNext = false
         var next = false
-        guard argc > 1 else { return (nil, false, "") }
+        guard argc > 1 else { return (nil, false, "", nil) }
         for _ in 0..<argc {
             guard start < count, let end = bytes[start..<count].firstIndex(of: 0) else { break }
             defer { start = end + 1 }
@@ -95,7 +97,19 @@ struct LiveCLI {
                 next = true
             }
         }
-        return (model, printing, request)
+        let launcher = printing && start < count ? codexID(bytes[start..<count]) : nil
+        return (model, printing, request, launcher)
+    }
+
+    // Match the exact key before decoding. Never turn unrelated environment entries into strings.
+    static func codexID(_ environment: ArraySlice<UInt8>) -> String? {
+        let key = Array("CODEX_THREAD_ID=".utf8)
+        for field in environment.split(separator: 0) where field.starts(with: key) {
+            guard field.count == key.count + 36 else { return nil }
+            let value = String(decoding: field.dropFirst(key.count), as: UTF8.self)
+            return UUID(uuidString: value)?.uuidString.lowercased()
+        }
+        return nil
     }
 
     // Old lock files remain after exit. Only an open presence descriptor is evidence.
@@ -131,9 +145,10 @@ extension LiveCLI {
         var rows = sessions
         for i in rows.indices where rows[i].provider == .claude && rows[i].parent == nil {
             let need = excerpts && rows[i].request.isEmpty && (rows[i].phase == .running || rows[i].attention)
-            guard need || rows[i].model == nil, let pid = rows[i].pid,
+            guard let pid = rows[i].pid,
                 let info = claudeFlags(pid, excerpts: need)
             else { continue }
+            rows[i].codexLauncher = info.3
             if rows[i].model == nil { rows[i].model = info.0 }
             if need { rows[i].request = info.2 }
         }
@@ -141,9 +156,10 @@ extension LiveCLI {
             guard let id = cli.conversation, cli.printing else { continue }
             let key = id.lowercased()
             if let i = rows.firstIndex(where: { $0.provider == .agy && $0.id.lowercased() == key }) {
+                rows[i].codexLauncher = cli.codexThread
                 rows[i].pid = cli.pid
                 rows[i].cli = true
-                rows[i].model = cli.model
+                rows[i].model = cli.model ?? rows[i].model
                 if !rows[i].attention && (rows[i].phase == .unknown || rows[i].updated < cli.started) {
                     rows[i].phase = .running
                     rows[i].started = cli.started
@@ -160,7 +176,7 @@ extension LiveCLI {
                         phase: .running, started: start, updated: now,
                         intervals: [DateInterval(start: start, end: now)], pid: cli.pid,
                         note: "Live CLI · waiting for index", cli: true, request: cli.request, model: cli.model,
-                        indexPending: true))
+                        indexPending: true, codexLauncher: cli.codexThread))
             }
         }
         return rows

@@ -7,7 +7,7 @@ See which **Claude Code**, **Codex**, and **Antigravity** tasks need you. Follow
 
 ![Two teams in Agent Monitor. Database migration is waiting for approval under Release preparation.](docs/team.png)
 
-*Fictional tasks. The mixed-provider tree uses [explicit session links](docs/reference.md#link-two-existing-sessions).*
+*Fictional tasks. Codex-launched CLI workers can [link automatically](docs/reference.md#how-agent-links-workers). This mixed-provider example uses [explicit session links](docs/reference.md#link-two-existing-sessions).*
 
 ## Quick start
 

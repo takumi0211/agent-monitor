@@ -16,11 +16,16 @@ struct SessionSnapshot {
         }
     }
 
-    static func read(at date: Date, links: [String: String], excerpts: Bool = false) -> Self {
+    static func read(
+        at date: Date, links: [String: String], excerpts: Bool = false, launchers: [String: String] = [:]
+    ) -> Self {
         let agy = scanAgy(now: date)
         let indexed = readClaude(now: date) + readCodex(now: date) + agy.rows
-        let sessions = LiveCLI.overlay(
+        var sessions = LiveCLI.overlay(
             indexed, agy: LiveCLI.scan(excerpts: excerpts), now: date, excerpts: excerpts)
+        for i in sessions.indices where sessions[i].pid == nil && sessions[i].codexLauncher == nil {
+            sessions[i].codexLauncher = launchers[sessions[i].uid]
+        }
         return Self(
             date: date, rows: reconcile(sessions, at: date, links: links),
             agyUnavailable: !agy.failed.isEmpty)
@@ -36,11 +41,17 @@ struct SessionSnapshot {
             uniquingKeysWith: {
                 $0.updated >= $1.updated ? $0 : $1
             })
+        let threads = Dictionary(
+            newest.values.filter { $0.provider == .codex }.map { ($0.id.lowercased(), $0.uid) },
+            uniquingKeysWith: { a, _ in a })
         let rows = newest.values.sorted { $0.uid < $1.uid }.map { session -> Session in
             var row = session
             row.nativeParent = session.parent
             if row.parent == nil, let parent = links[row.uid], parent != row.uid {
                 row.parent = parent
+            }
+            if row.parent == nil, row.provider != .codex, let launcher = session.codexLauncher {
+                row.parent = threads[launcher.lowercased()]
             }
             return row
         }

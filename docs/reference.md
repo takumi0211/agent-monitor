@@ -16,7 +16,13 @@ An Antigravity CLI print job can start before its index entry exists. Agent chec
 
 Inactive tasks disappear from the list and tree after five minutes. This leaves the original logs untouched. **Activity** combines overlapping intervals per provider over the last 24 hours and can include waiting time. Antigravity estimates rely on step metadata. On restart, only intervals recoverable from available local logs are shown.
 
-Large logs, delayed writes, missing approvals, format changes, and unexpected exits can affect accuracy. Agent does not infer parent relationships for independently launched CLI processes. Use a local report to link them.
+Large logs, delayed writes, missing approvals, format changes, and unexpected exits can affect accuracy. Independent sessions appear at the top level.
+
+### How Agent links workers
+
+When Codex starts Claude Code or Antigravity CLI with `-p` or `--print`, Agent checks the live process for an inherited `CODEX_THREAD_ID`. It accepts a UUID only when it matches a local Codex thread. Agent checks the exact environment key without decoding unrelated values. It never matches by timing, folder or model name.
+
+Agent remembers the observed link in memory after the worker exits. Jobs that finish between scans, processes that strip the ID, and jobs completed before Agent starts may appear separately. Use [a local report](#link-two-existing-sessions) for persistent links or to correct the grouping.
 
 ## Optional Luna summaries
 
@@ -43,7 +49,6 @@ report=build/Agent.app/Contents/MacOS/agent-report
 The second command uses `CODEX_THREAD_ID`. Supply `--id UUID` explicitly when running outside a Codex thread. Supported providers are `codex`, `claude`, and `agy`. Use `--parent codex:UUID`, `--parent claude:UUID`, or `--parent agy:UUID` to link sessions across providers.
 
 Reports live in `~/Library/Application Support/Agent/Reports` and apply only to detected sessions. State, tool, and reason expire independently after 120 seconds at most. Ordinary output within a running turn preserves the report. A new turn or a later waiting or completion event can supersede it. Names, parents, and goals persist.
-
 
 ### Link two existing sessions
 

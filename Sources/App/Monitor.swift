@@ -89,10 +89,15 @@ import Foundation
     func scan() {
         guard !scanning else { return }
         scanning = true
-        let links = settings.dictionary(forKey: "delegatedSessions") as? [String: String] ?? [:]
+        let saved = settings.dictionary(forKey: "delegatedSessions") as? [String: String] ?? [:]
+        // Keep observed launcher IDs through process exit, without persisting process data.
+        let launchers = Dictionary(
+            uniqueKeysWithValues: routingRows.compactMap { row in
+                row.codexLauncher.map { (row.uid, $0) }
+            })
         let excerpts = enabled && includeAll
         DispatchQueue.global(qos: .utility).async {
-            let snapshot = SessionSnapshot.read(at: Date(), links: links, excerpts: excerpts)
+            let snapshot = SessionSnapshot.read(at: Date(), links: saved, excerpts: excerpts, launchers: launchers)
             DispatchQueue.main.async {
                 self.apply(snapshot)
                 self.scanning = false

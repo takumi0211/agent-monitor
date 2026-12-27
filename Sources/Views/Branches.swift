@@ -301,11 +301,19 @@ private struct MacOwner: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                RoundedRectangle(cornerRadius: 3).fill(Color(white: 0.11))
-                RoundedRectangle(cornerRadius: 3).strokeBorder(Color.ink.opacity(0.66), lineWidth: 1.2)
-                Image(systemName: "apple.logo").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.ink)
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(white: 0.87), Color(white: 0.64)], startPoint: .topLeading,
+                            endPoint: .bottomTrailing)
+                    )
+                    .overlay(alignment: .bottom) {
+                        Capsule().fill(Color(white: 0.26)).frame(width: 23, height: 1)
+                    }
+                Image(systemName: "apple.logo").font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Color(white: 0.10)).offset(y: -0.5)
             }.frame(width: 29, height: 19)
-            Capsule().fill(Color.ink).frame(width: 35, height: 1.5)
+            Capsule().fill(Color(white: 0.77)).frame(width: 33, height: 1.5)
         }
         .overlay(alignment: .trailing) {
             Text("You").font(.system(size: 10, weight: .medium)).foregroundStyle(Color.muted).offset(x: 26)
