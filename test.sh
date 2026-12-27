@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p build
+swiftc Sources/Providers/Presence.swift Run/*.swift -o build/agent-run
+bash Tests/LauncherChecks.sh
 swiftc Report/main.swift -o build/agent-report
 swiftc -parse-as-library Sources/Domain/Session.swift Sources/Providers/ReportReader.swift Tests/ReportChecks.swift -o build/ReportChecks
 build/ReportChecks build/agent-report
