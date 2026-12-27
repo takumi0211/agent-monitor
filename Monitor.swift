@@ -1,0 +1,71 @@
+import Foundation
+import Combine
+
+@MainActor final class Monitor: ObservableObject {
+    @Published var rows = [Session]()
+    @Published var agyUnavailable = false
+    @Published var refreshed: Date?
+    let launched = Date()
+    var attempts = [String:Date]()
+    var lunaRetry = Luna.Retry()
+    @Published var summarizing = false
+    @Published var summaryFailed = false
+    private let settings: UserDefaults
+    @Published var enabled: Bool {
+        didSet { settings.set(enabled, forKey: "lunaOn") }
+    }
+    @Published var briefs: [String:Brief]
+    @Published var names: [String:String]
+    @Published var goals: [String:String]
+
+    init(settings: UserDefaults = .standard) {
+        self.settings = settings
+        enabled = settings.bool(forKey: "lunaOn")
+        names = settings.dictionary(forKey: "sessionNames") as? [String:String] ?? [:]
+        goals = settings.dictionary(forKey: "sessionGoals") as? [String:String] ?? [:]
+        let cache = settings.data(forKey: "lunaCache") ?? Data()
+        briefs = (try? JSONDecoder().decode([String:Brief].self, from: cache)) ?? [:]
+    }
+
+    func persistBriefs() {
+        settings.set(try? JSONEncoder().encode(briefs), forKey: "lunaCache")
+    }
+
+    func name(_ row:Session) -> String {
+        if let custom = names[row.uid] { return custom }
+        if let title = validBrief(row)?.name, !title.isEmpty { return title }
+        return row.title
+    }
+    func goal(_ row:Session) -> String { goals[row.uid] ?? row.goal ?? validBrief(row)?.goal ?? "" }
+    func setGoal(_ row: Session, _ text:String) {
+        let value = String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(140))
+        goals[row.uid] = value.isEmpty ? nil : value
+        settings.set(goals,forKey:"sessionGoals")
+    }
+    func rename(_ row:Session, to value:String) {
+        let title = String(value.trimmingCharacters(in:.whitespacesAndNewlines).prefix(90))
+        names[row.uid] = title.isEmpty ? nil : title
+        settings.set(names,forKey:"sessionNames")
+    }
+    @Published var unavailable: Session?
+    @Published var scanning = false
+    var changed: () -> Void = {}
+    var running: Int { rows.filter { $0.phase == .running }.count }
+    var waiting: Int { rows.filter(\.attention).count }
+    func scan() {
+        guard !scanning else { return }
+        scanning = true
+        let links = settings.dictionary(forKey: "delegatedSessions") as? [String:String] ?? [:]
+        DispatchQueue.global(qos: .utility).async {
+            let snapshot = SessionSnapshot.read(at: Date(), links: links)
+            DispatchQueue.main.async {
+                if self.rows != snapshot.rows { self.rows = snapshot.rows }
+                self.agyUnavailable = snapshot.agyUnavailable
+                self.refreshed = snapshot.date
+                self.scanning = false
+                self.changed()
+                self.summarizeIfNeeded()
+            }
+        }
+    }
+}

@@ -27,6 +27,9 @@ struct Hero: View {
                     .fixedSize()
             }
             .contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Running")
+            .accessibilityValue(String(active.count))
             .help("現在稼働中のセッション数(Claude Code・Codex・Antigravity の合計)")
 
             VStack(spacing: 10) {
@@ -61,5 +64,8 @@ struct Hero: View {
                 .minimumScaleFactor(0.7)
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
     }
 }

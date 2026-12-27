@@ -26,6 +26,7 @@ private func check(_ condition: Bool, _ message: String) throws {
         setenv("CFFIXED_USER_HOME", root.path, 1)
         var failure: Error?
         do {
+            try parenting(root.appendingPathComponent("parenting"))
             try reader(root.appendingPathComponent("reader"))
             try tool(URL(fileURLWithPath: CommandLine.arguments[1]), root)
         } catch { failure = error }
@@ -41,7 +42,7 @@ private func check(_ condition: Bool, _ message: String) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let report = fields.merging(["provider": "codex", "id": id]) { value, _ in value }
         try JSONSerialization.data(withJSONObject: report)
-            .write(to: folder.appendingPathComponent("codex-\(id).json"))
+            .write(to: folder.appendingPathComponent("codex-\(fields["id"] as? String ?? id).json"))
     }
 
     // Times are offsets in seconds from `base`.
@@ -53,6 +54,26 @@ private func check(_ condition: Bool, _ message: String) throws {
 
     static func merge(_ folder: URL, _ row: Session, at offset: Double) -> Session {
         mergeReports([row], now: Date(timeIntervalSince1970: base + offset), directory: folder)[0]
+    }
+
+    static func parenting(_ folder: URL) throws {
+        let now = Date()
+        var a = row(.running, started: 0, updated: 1)
+        let b = Session(id: other, provider: .codex, title: "B", phase: .running, updated: now)
+        let c = Session(id: UUID().uuidString, provider: .claude, title: "C", phase: .running, updated: now)
+        a.parent = b.uid
+        try save(folder, ["id": a.id, "parent": "claude:" + c.id, "updated": base])
+        try save(folder, ["id": b.id, "parent": "codex:" + a.id, "updated": base])
+        for rows in [[b, a, c], [a, b, c]] {
+            let result = mergeReports(rows, now: now, directory: folder)
+            try check(result.first { $0.id == id }?.parent == c.uid, "move A under C")
+            try check(result.first { $0.id == other }?.parent == a.uid, "move B under A")
+        }
+        try save(folder, ["id": a.id, "parent": "codex:" + b.id, "updated": base])
+        for rows in [[b, a], [a, b]] {
+            let result = mergeReports(rows, now: now, directory: folder)
+            try check(result.compactMap(\.parent) == [b.uid], "stable cycle rejection")
+        }
     }
 
     static func reader(_ folder: URL) throws {
@@ -99,6 +120,19 @@ private func check(_ condition: Bool, _ message: String) throws {
                           "stateUpdated": base + 10, "reasonUpdated": base + 10])
         got = merge(folder, row(.approval, started: 0, updated: 5), at: 12)
         try check(got.phase == .approval && got.note == "log", "a log wait must stay visible")
+
+        try save(folder, ["state": "waiting", "updated": base+11, "tool": "Other",
+                          "stateUpdated": base+11, "toolUpdated": base+12,
+                          "reason": "Review", "reasonUpdated": base+12])
+        got = merge(folder, row(.approval, started: 0, updated: 10), at: 13)
+        try check(got.phase == .approval && got.tool == "exec" && got.note == "Review",
+                  "a report must preserve the native approval and the correct tool")
+        var missing = row(.approval, started: 0, updated: 10)
+        missing.tool = nil
+        got = merge(folder, missing, at: 13)
+        try check(got.tool == "Other", "a later report can fill in a missing tool")
+        got = merge(folder, missing, at: 10)
+        try check(got.tool == nil && got.note == "log", "reject future reports")
 
         // Legacy files have only a truncated timestamp shared by all fields.
         try save(folder, ["state": "waiting", "tool": "Read", "reason": "Legacy", "updated": Int(base) + 10])

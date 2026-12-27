@@ -119,7 +119,8 @@ private struct ClaudeEntry {
     var log: ClaudeLog
 }
 
-private final class ClaudeReader: @unchecked Sendable {
+// Internal so that fixture tests can scan repeatedly with one cache.
+final class ClaudeReader: @unchecked Sendable {
     private let root: URL
     private let fm = FileManager.default
     private let limit: UInt64 = 2_000_000
@@ -136,8 +137,14 @@ private final class ClaudeReader: @unchecked Sendable {
         return f
     }()
 
-    init(root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude")) {
+    // Kernel start time of each live session's process, refreshed by sessions().
+    private var starts: [String: Date] = [:]
+    private let processStart: Date?
+
+    init(root: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude"),
+         processStart: Date? = nil) {
         self.root = root
+        self.processStart = processStart
     }
 
     private func list(_ directory: URL) -> [URL] {
@@ -147,6 +154,7 @@ private final class ClaudeReader: @unchecked Sendable {
 
     private func sessions() -> [String: ClaudeJSON] {
         var result: [String: ClaudeJSON] = [:]
+        starts.removeAll()
         for url in list(root.appendingPathComponent("sessions")) where url.pathExtension == "json" {
             guard let data = try? Data(contentsOf: url),
                   let d = try? JSONSerialization.jsonObject(with: data) as? ClaudeJSON,
@@ -157,6 +165,9 @@ private final class ClaudeReader: @unchecked Sendable {
             if let stamp = d["procStart"] as? String, let date = procDate.date(from: stamp),
                abs(date.timeIntervalSince1970 - Double(info.pbi_start_tvsec)) > 2 { continue }
             result[id] = d
+            let began = processStart ?? Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000)
+            // Two processes may share a session; a child may belong to the older one.
+            starts[id] = min(began, starts[id] ?? began)
         }
         return result
     }
@@ -171,6 +182,7 @@ private final class ClaudeReader: @unchecked Sendable {
         guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
         let cutoff = now.addingTimeInterval(-3600)
+        let sidechain = url.deletingLastPathComponent().lastPathComponent == "subagents"
         do {
             let length = try file.seekToEnd()
 
@@ -181,7 +193,7 @@ private final class ClaudeReader: @unchecked Sendable {
                 try file.seek(toOffset: base)
                 if let data = try file.read(upToCount: Int(length - base)), data.first == 10 {
                     if let last = data.lastIndex(of: 10), last > data.startIndex {
-                        entry.log.parse(data.prefix(through: last), since: cutoff, sidechain: url.deletingLastPathComponent().lastPathComponent == "subagents")
+                        entry.log.parse(data.prefix(through: last), since: cutoff, sidechain: sidechain)
                         entry.offset = base + UInt64(last - data.startIndex) + 1
                     }
                     entry.modified = modified
@@ -199,7 +211,7 @@ private final class ClaudeReader: @unchecked Sendable {
             if base > 0, let first = data.firstIndex(of: 10) { chunk = data.suffix(from: first + 1) }
             guard let last = chunk.lastIndex(of: 10) else { return old?.log }
             var result = ClaudeLog()
-            result.parse(chunk.prefix(through: last), since: cutoff, sidechain: url.deletingLastPathComponent().lastPathComponent == "subagents")
+            result.parse(chunk.prefix(through: last), since: cutoff, sidechain: sidechain)
             cache[url] = ClaudeEntry(modified: modified, size: size, inode: inode,
                                      offset: base + UInt64(last - data.startIndex) + 1, log: result)
             return result
@@ -221,8 +233,12 @@ private final class ClaudeReader: @unchecked Sendable {
             files = indexed.enumerated().compactMap { i, pair in
                 i < 3 || pair.1 >= cutoff || ids.contains(pair.0.deletingPathExtension().lastPathComponent) ? pair.0 : nil
             }
-            let keep = Set(files)
-            cache = cache.filter { keep.contains($0.key) || keep.contains($0.key.deletingLastPathComponent().deletingLastPathComponent().appendingPathExtension("jsonl")) }
+            // Compare paths: a directory URL keeps its trailing slash and never equals a file URL.
+            let keep = Set(files.map(\.path))
+            cache = cache.filter { url, _ in
+                let owner = url.deletingLastPathComponent().deletingLastPathComponent().path + ".jsonl"
+                return keep.contains(url.path) || keep.contains(owner)
+            }
             known = ids
             lastScan = now
         }
@@ -299,7 +315,11 @@ private final class ClaudeReader: @unchecked Sendable {
                 case .done, .failed, .idle: phase = child.phase // The child's own log outranks "finished".
                 default:
                     if finished { phase = .idle }
-                    else { phase = alive && now.timeIntervalSince(stamp) < quiet ? .running : .unknown }
+                    else {
+                        // A child silent since before this process started died with the previous process.
+                        let current = starts[owner.id].map { stamp >= $0 } ?? false
+                        phase = current && now.timeIntervalSince(stamp) < quiet ? .running : .unknown
+                    }
                 }
                 let task = (d["description"] as? String) ?? (d["agentType"] as? String) ?? "Subagent"
                 let childID = owner.id + "/" + url.deletingPathExtension().lastPathComponent
@@ -321,7 +341,8 @@ private final class ClaudeReader: @unchecked Sendable {
 
 private let claudeReader = ClaudeReader()
 // `base` replaces ~/.claude in fixture tests and starts with an empty cache.
-func readClaude(now: Date, base: URL? = nil) -> [Session] {
-    if let base { return ClaudeReader(root: base).scan(now) }
+// `processStart` overrides the kernel's process start time and only applies with `base`.
+func readClaude(now: Date, base: URL? = nil, processStart: Date? = nil) -> [Session] {
+    if let base { return ClaudeReader(root: base, processStart: processStart).scan(now) }
     return claudeReader.scan(now)
 }

@@ -1,5 +1,5 @@
 import Foundation
-@main struct LunaCheck {
+struct LunaCheck {
     static let base = Date(timeIntervalSince1970:1_800_000_000)
 
     static func row(_ request: String, _ phase: Phase = .running, updated: TimeInterval = 0, id: String = "one") -> Session {
@@ -25,6 +25,24 @@ import Foundation
         precondition(!Luna.matches(saved,b))
         precondition(!Luna.wants(b,prior:saved,launched:launched,now:base.addingTimeInterval(299)))
         precondition(Luna.wants(b,prior:saved,launched:launched,now:later))
+
+        // A changed secret alone never renews a summary; a visible change does.
+        let first = row("Fix login\npassword: alpha")
+        let rotated = row("Fix login\npassword: bravo"), changed = row("Fix logout\npassword: alpha")
+        precondition(Luna.matches(brief(first),rotated))
+        precondition(!Luna.wants(rotated,prior:brief(first),launched:launched,now:later))
+        precondition(Luna.wants(changed,prior:brief(first),launched:launched,now:later))
+
+        // Fully hidden requests cannot be told apart, so they neither reuse nor request a summary.
+        let secret = row("password: alpha"), other = row("password: bravo")
+        precondition(!Luna.matches(brief(secret),other) && !Luna.matches(brief(secret),secret))
+        precondition(!Luna.wants(secret,prior:nil,launched:launched,now:later))
+        precondition(!Luna.wants(secret,prior:saved,launched:launched,now:later))
+        // A visible title does not stand in for a hidden request, but a title alone is enough.
+        var titled = row("")
+        precondition(Luna.wants(titled,prior:nil,launched:launched,now:later))
+        titled.title = "token: alpha"
+        precondition(!Luna.wants(titled,prior:nil,launched:launched,now:later))
 
         // Work that finished before launch is not summarized.
         precondition(!Luna.wants(row("Request B",.done,updated:-90),prior:nil,launched:launched,now:later))
@@ -82,7 +100,125 @@ import Foundation
         precondition(retry.allows(row("Request C",.done),last:nil,now:base))
     }
 
-    static func main() throws {
+    static func pendingRetries() {
+        let launched = base.addingTimeInterval(-60)
+        let running = row("Request A"), done = row("Request A",.done)
+        var retry = Luna.Retry()
+        func remains(_ row: Session, _ briefs: [String:Brief] = [:], _ goals: [String:String] = [:]) -> Bool {
+            Luna.retryRemains([row],briefs:briefs,goals:goals,retry:retry,launched:launched)
+        }
+        precondition(!remains(running))
+        retry.record([done],[:],now:base)
+        retry.record([done],[:],now:base)
+        precondition(remains(done))
+        retry.record([done],[:],now:base)
+        precondition(!remains(done) && !retry.allows(done,last:nil,now:base.addingTimeInterval(80000)))
+
+        // Active work continues to retry, unless the summary is no longer needed.
+        precondition(remains(running))
+        precondition(!remains(running,[:],[running.uid:"Manual"]))
+        precondition(!remains(running,[running.uid:brief(running)]))
+        var reported = running
+        reported.goal = "Reported"
+        precondition(!remains(reported))
+        precondition(!remains(row("Request B")))
+        // Even a recorded failure leaves no retry for a fully hidden request.
+        let secret = row("password: alpha")
+        retry.record([secret],[:],now:base)
+        precondition(retry.pending(secret) && !remains(secret))
+        precondition(!Luna.retryRemains([],briefs:[:],goals:[:],retry:retry,launched:launched))
+
+        // A partial reply leaves a retry only for the missing task.
+        let other = row("Request B",id:"two")
+        var partial = Luna.Retry()
+        partial.record([running,other],[other.uid:brief(other)],now:base)
+        precondition(partial.pending(running) && !partial.pending(other))
+        partial.record([running],[running.uid:brief(running)],now:base)
+        precondition(!partial.pending(running))
+    }
+
+    static func privacy() {
+        // Every sample hides these words.
+        let hidden = ["alpha","bravo","charlie","short-test-123"]
+        let samples = [
+            #"Authorization: Bearer short-test-123"#,
+            #"curl -H "Authorization: Basic alpha""#,
+            #"use Bearer short-test-123"#,
+            #"{"password":"alpha"}"#,
+            #"{"password" : "alpha \"bravo\" charlie"}"#,
+            #"{\"password\":\"alpha \\\"bravo\\\" charlie\"}"#,
+            #"{"password":"alpha bravo"#,
+            #"{"url":"https://host","password":"alpha bravo"}"#,
+            #"{"tokens":["alpha bravo","charlie"]}"#,
+            #"password: alpha bravo charlie"#,
+            #"password = 'alpha bravo' token="charlie bravo""#,
+            #"password='alpha'\''bravo charlie'"#,
+            #"The password for staging is alpha bravo"#,
+            #"The password is: alpha bravo"#,
+            #"Password for the staging server: alpha bravo"#,
+            #"**Password**: alpha bravo"#,
+            #"env["DB_PASSWORD"] = "alpha bravo""#,
+            #"AWS_SECRET_ACCESS_KEY=alpha"#,
+            #"API key: alpha bravo"#,
+            #"secret key: alpha"#,
+            #"accessToken: alpha"#,
+            #"login --password alpha"#,
+            #"login --api-key "alpha bravo""#,
+            #"["--token","alpha bravo"]"#,
+            #"curl -u alpha:bravo"#,
+            #"passphrase "alpha bravo""#,
+            #"<password>alpha bravo</password>"#,
+            #"パスワード：alpha bravo"#,
+            #"パスワードは alpha bravo です"#,
+            #"パスワードを alpha に変更"#,
+            #"Change the password to alpha bravo"#,
+            #"postgres://alpha:bravo@charlie/db"#,
+            #"sk-alpha ghp_bravo"#,
+            #"open "/Users/alpha/bravo charlie/file""#,
+            #"open ~/alpha\ bravo/charlie"#,
+            #"mail alpha@bravo.test"#,
+            "password:\nalpha",
+            "password: |\n  alpha\n  bravo",
+            "pass\u{200B}word: alpha",
+            "-----BEGIN PRIVATE KEY-----\nalpha\nbravo\n-----END PRIVATE KEY-----",
+            "-----BEGIN PRIVATE KEY-----\nalpha\nbravo"
+        ]
+        for sample in samples {
+            let text = Luna.clean(sample)
+            precondition(!hidden.contains { text.contains($0) },"Leaked: \(sample) -> \(text)")
+            precondition(text.contains("[…]"),"Unmarked: \(sample)")
+        }
+
+        // Text around a delimited secret, and ordinary titles, survive.
+        precondition(Luna.clean(#"{"password":"a \"b\" c","task":"Fix login"}"#).contains("Fix login"))
+        precondition(Luna.clean("password: alpha\nFix login").hasSuffix("Fix login"))
+        for plain in ["Tokenizer crash: fix parser","Compass: rotate icon","ゴールの表示を追加する"] {
+            precondition(Luna.clean(plain) == plain)
+        }
+
+        // Limits never leave part of a token or marker behind.
+        let words = String(repeating:"a ",count:158)
+        precondition(Luna.clean(words + "abcdefghij") == words.dropLast())
+        precondition(Luna.clean(words + "ab https://example.org").hasSuffix("ab"))
+        precondition(Luna.clean(String(repeating:"あ",count:400)).count == 320)
+        precondition(Luna.clean(String(repeating:"x.",count:1500)) == "[…]")
+
+        // The payload masks every field, including a token already cut by the log reader.
+        let head = "https://" + String(repeating:"a",count:200) + " Fix login "
+        let tail = "zyxwvut987"
+        var item = row(head + String(repeating:"あ",count:400 - head.count - tail.count) + tail)
+        item.title = "token: alpha"
+        item.recentTools = ["Read","password=bravo"]
+        precondition(item.request.count == 400)
+        let sent = Luna.payload([item])[0]
+        let all = sent.values.joined(separator:"\n")
+        precondition(!hidden.contains { all.contains($0) } && !all.contains(tail))
+        precondition(sent["request"]!.contains("Fix login") && sent["tools"] == "Read,[…]" && sent["index"] == "0")
+    }
+
+    static func run() throws {
+        privacy()
+        pendingRetries()
         let sample = Luna.clean("https://example.org hello@example.org /Users/name/documents api_key=example")
         precondition(!sample.contains("example") && !sample.contains("/Users/"))
         var draft = TaskDraft(row:row("A"),name:"Initial",goal:"Reported")

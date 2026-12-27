@@ -1,87 +1,6 @@
 import SwiftUI
 import AppKit
 
-extension Session {
-    var uid: String { provider.rawValue + id }
-    var attention: Bool { phase == .approval || phase == .waiting }
-    var duration: String {
-        guard let started else { return "—" }
-        let seconds = Int(max(0, (phase == .running || attention ? Date() : updated).timeIntervalSince(started)))
-        return seconds >= 3600 ? String(format:"%dh %02dm",seconds/3600,seconds/60%60) : String(format:"%02d:%02d",seconds/60,seconds%60)
-    }
-}
-
-extension Phase {
-    var rank: Int { [Phase.approval,.waiting,.running,.failed,.done,.idle,.unknown].firstIndex(of:self)! }
-    var label: String { ["Approval","Waiting","Running","Failed","Done","Idle","Unknown"][rank] }
-}
-
-@MainActor final class Monitor: ObservableObject {
-    @Published var rows = [Session]()
-    @Published var agyUnavailable = false
-    @Published var refreshed: Date?
-    let launched = Date()
-    var attempts = [String:Date]()
-    var lunaRetry = Luna.Retry()
-    @Published var summarizing = false
-    @Published var summaryFailed = false
-    @Published var enabled = UserDefaults.standard.object(forKey:"lunaOn") as? Bool ?? false {
-        didSet { UserDefaults.standard.set(enabled,forKey:"lunaOn") }
-    }
-    @Published var briefs = (try? JSONDecoder().decode([String:Brief].self, from:UserDefaults.standard.data(forKey:"lunaCache") ?? Data())) ?? [:]
-    func name(_ row:Session) -> String {
-        if let custom = names[row.uid] { return custom }
-        if let title = validBrief(row)?.name, !title.isEmpty { return title }
-        return row.title
-    }
-    @Published var goals = UserDefaults.standard.dictionary(forKey:"sessionGoals") as? [String:String] ?? [:]
-    func goal(_ row:Session) -> String { goals[row.uid] ?? row.goal ?? validBrief(row)?.goal ?? "" }
-    func setGoal(_ row: Session, _ text:String) {
-        let value = String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(140))
-        goals[row.uid] = value.isEmpty ? nil : value
-        UserDefaults.standard.set(goals,forKey:"sessionGoals")
-    }
-    @Published var names = UserDefaults.standard.dictionary(forKey:"sessionNames") as? [String:String] ?? [:]
-    func rename(_ row:Session, to value:String) {
-        let title = String(value.trimmingCharacters(in:.whitespacesAndNewlines).prefix(90))
-        names[row.uid] = title.isEmpty ? nil : title
-        UserDefaults.standard.set(names,forKey:"sessionNames")
-    }
-    @Published var unavailable: Session?
-    @Published var scanning = false
-    var changed: () -> Void = {}
-    var running: Int { rows.filter { $0.phase == .running }.count }
-    var waiting: Int { rows.filter(\.attention).count }
-    func scan() {
-        guard !scanning else { return }
-        scanning = true
-        DispatchQueue.global(qos:.utility).async {
-            let now = Date()
-            let agy = scanAgy(now:now)
-            var all = readClaude(now: now) + readCodex(now: now) + agy.rows
-            let links = UserDefaults.standard.dictionary(forKey:"delegatedSessions") as? [String:String] ?? [:]
-            for i in all.indices where all[i].parent == nil { all[i].parent = links[all[i].uid] }
-            all = mergeReports(all,now:now)
-            var seen = Set<String>()
-            let unique = all.sorted { $0.updated > $1.updated }.filter { seen.insert($0.uid).inserted }
-            let sorted = unique.sorted {
-                let a = min($0.phase.rank, 3), b = min($1.phase.rank, 3)
-                if a != b { return a < b }
-                if a < 3 { return ($0.started ?? $0.updated) < ($1.started ?? $1.updated) }
-                return $0.updated > $1.updated
-            }
-            DispatchQueue.main.async {
-                if self.rows != sorted { self.rows = sorted }
-                self.agyUnavailable = !agy.failed.isEmpty
-                self.refreshed = now
-                self.scanning = false
-                self.changed()
-                self.summarizeIfNeeded()
-            }
-        }
-    }
-}
-
 #if !TESTING
 @main @MainActor final class Agent: NSObject, NSApplicationDelegate {
     let model = Monitor()
@@ -190,7 +109,7 @@ extension Phase {
 
     func focus(_ row:Session) {
         guard let row = model.rows.first(where: { $0.uid == row.uid }) else { return }
-        if focusSession(row) {
+        if focusSession(row.focusTarget(in: model.rows)) {
             panel.close()
         } else {
             model.unavailable = row

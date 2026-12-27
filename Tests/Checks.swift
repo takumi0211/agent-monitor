@@ -1,6 +1,6 @@
 import Foundation
 
-@main struct Checks {
+struct Checks {
     static var failures = 0
     static var total = 0
 

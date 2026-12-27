@@ -5,7 +5,7 @@ struct ActivityChart: View {
     let now: Date
     @State private var hovered: Provider?
 
-    private let span: TimeInterval = 3600
+    private let span = ActivityWindow.span
     private let labelWidth: CGFloat = 76
     private let totalWidth: CGFloat = 52
 
@@ -98,21 +98,7 @@ struct ActivityChart: View {
     }
 
     private func merged(_ p: Provider) -> [DateInterval] {
-        let window = DateInterval(start: now.addingTimeInterval(-span), end: now)
-        var clipped: [DateInterval] = []
-        for row in rows where row.provider == p {
-            for i in row.intervals {
-                if let c = i.intersection(with: window), c.duration > 0 { clipped.append(c) }
-            }
-        }
-        clipped.sort { $0.start < $1.start }
-        var result: [DateInterval] = []
-        for c in clipped {
-            if let last = result.last, c.start <= last.end {
-                result[result.count - 1] = DateInterval(start: last.start, end: max(last.end, c.end))
-            } else { result.append(c) }
-        }
-        return result
+        ActivityWindow.merge(rows.filter { $0.provider == p }.flatMap(\.intervals), endingAt: now)
     }
 
     private func seconds(_ spans: [DateInterval]) -> TimeInterval { spans.reduce(0) { $0 + $1.duration } }

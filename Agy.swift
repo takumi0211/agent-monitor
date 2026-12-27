@@ -74,6 +74,52 @@ private enum AgyReader {
     }
 
     /// Call with `lock` held.
+    struct StepBatch {
+        var terminal: Phase?
+        var samples: [(time: Date, tokens: Int?)] = []
+
+        func applying(to row: Session, now: Date) -> Session {
+            var item = row
+            if row.phase == .idle, let terminal { item.phase = terminal }
+            var end = item.phase == .running ? now : min(item.updated, now)
+            for (time, tokens) in samples where time <= now {
+                let age = now.timeIntervalSince(time)
+                if age > 3600 { break }
+                if age <= 60, let tokens { item.tokens = (item.tokens ?? 0) + tokens }
+                if end > time {
+                    item.intervals.append(DateInterval(start: max(time, end.addingTimeInterval(-60)), end: end))
+                }
+                end = time
+            }
+            return item
+        }
+    }
+
+    struct CachedSteps {
+        let stamp: [Int]
+        let updated: Date
+        let readAt: Date
+        let batch: StepBatch
+    }
+    static var stepCache: [String: CachedSteps] = [:]
+
+    // Only reuse decoded samples for closed databases. WAL, journal and in-flight
+    // writes always take the live path. Never retain the raw metadata.
+    static func steps(_ path: String, row: Session, now: Date) -> Outcome<StepBatch> {
+        let before = stamp(path)
+        let canCache = before?.isEmpty == false && !active(path)
+        if canCache, let saved = stepCache[path], saved.stamp == before,
+           saved.updated == row.updated, saved.readAt <= now {
+            return .value(saved.batch)
+        }
+        stepCache[path] = nil
+        let result = read(path, timeout: 50) { decodeSteps(db: $0, recent: now.timeIntervalSince(row.updated) < 3600, now: now) }
+        if case .value(let batch) = result, canCache, let before, stamp(path) == before, !active(path) {
+            stepCache[path] = CachedSteps(stamp: before, updated: row.updated, readAt: now, batch: batch)
+        }
+        return result
+    }
+
     static func summaries(_ root: URL, cli: Bool, now: Date, includeMirrors: Bool) -> (rows: [Session], failed: Bool) {
         let path = root.appendingPathComponent("conversation_summaries.db").path
         // Mirrored CLI rows must never consume the native Desktop history limit.
@@ -100,9 +146,9 @@ private enum AgyReader {
             let previous = Dictionary((last[path] ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let rows = found.map { row -> Session in
                 let file = root.appendingPathComponent("conversations/\(row.id).db").path
-                switch read(file, timeout: 50, { enrich(row, db: $0, now: now) }) {
+                switch steps(file, row: row, now: now) {
                 case .missing: return row
-                case .value(let item): return item
+                case .value(let batch): return batch.applying(to: row, now: now)
                 case .failed:
                     var item = row
                     if let old = previous[row.id] {
@@ -187,8 +233,11 @@ private enum AgyReader {
             let match = tag >> 3 == field
             switch tag & 7 {
             case 0:
-                guard let n = integer() else { return nil }
-                if match && inner == nil { return n }
+                if match && inner == nil { return integer() }
+                // An unrelated signed value can legally occupy ten bytes.
+                guard let last = b.prefix(10).firstIndex(where: { $0 < 128 }),
+                      last - b.startIndex < 9 || b[last] <= 1 else { return nil }
+                b = b[(last + 1)...]
             case 1: b = b.dropFirst(8)
             case 2:
                 guard let count = integer(), count <= b.count else { return nil }
@@ -201,9 +250,8 @@ private enum AgyReader {
         return nil
     }
 
-    static func enrich(_ row: Session, db: DB, now: Date) -> Session? {
-        var item = row
-        let recent = now.timeIntervalSince(item.updated) < 3600
+    static func decodeSteps(db: DB, recent: Bool, now: Date) -> StepBatch? {
+        var batch = StepBatch()
         let sql = """
         SELECT step_type, status, length(error_details), CASE WHEN length(metadata)<=65536 THEN metadata END
         FROM steps ORDER BY idx DESC LIMIT \(recent ? 1000 : 1)
@@ -212,7 +260,6 @@ private enum AgyReader {
         guard sqlite3_prepare_v2(db, sql, -1, &q, nil) == SQLITE_OK, let q else { return nil }
         defer { sqlite3_finalize(q) }
         var first = true
-        var end = item.phase == .running ? now : min(item.updated,now)
         let cutoff = now.addingTimeInterval(-3600)
         var budget = 2_000_000
         while true {
@@ -220,9 +267,9 @@ private enum AgyReader {
             if code == SQLITE_DONE { break }
             guard code == SQLITE_ROW else { return nil }
             let kind = sqlite3_column_int(q,0)
-            if first && item.phase == .idle {
-                if sqlite3_column_int(q,2) > 0 { item.phase = .failed }
-                else if kind == 15 && sqlite3_column_int(q,1) == 3 { item.phase = .done }
+            if first {
+                if sqlite3_column_int(q,2) > 0 { batch.terminal = .failed }
+                else if kind == 15 && sqlite3_column_int(q,1) == 3 { batch.terminal = .done }
             }
             first = false
             guard recent else { break }
@@ -235,14 +282,10 @@ private enum AgyReader {
             guard let seconds = number(bytes,1,1) else { continue }
             let t = Date(timeIntervalSince1970: Double(seconds))
             if t < cutoff { break }
-            if t > now { continue }
-            if now.timeIntervalSince(t) < 60, let tokens = number(bytes,9,10), tokens < 10000000 {
-                item.tokens = (item.tokens ?? 0) + tokens
-            }
-            if end > t { item.intervals.append(DateInterval(start: max(t,end.addingTimeInterval(-60)), end: end)) }
-            end = t
+            let tokens = number(bytes,9,10).flatMap { $0 < 10_000_000 ? $0 : nil }
+            batch.samples.append((t, tokens))
         }
-        return item
+        return batch
     }
 }
 
@@ -250,16 +293,19 @@ func scanAgy(now: Date, base: URL = FileManager.default.homeDirectoryForCurrentU
     AgyReader.lock.lock()
     defer { AgyReader.lock.unlock() }
     var unique = [String: Session]()
+    var retained = Set<String>()
     var failed = [String]()
     // The newest copy of a conversation wins. The CLI store is read first, so it wins ties.
     for folder in ["antigravity-cli", "antigravity"] {
         let store = AgyReader.summaries(base.appendingPathComponent(folder), cli: folder.hasSuffix("-cli"), now: now, includeMirrors: unique.isEmpty)
         if store.failed { failed.append(folder) }
         for row in store.rows {
+            retained.insert(base.appendingPathComponent("\(folder)/conversations/\(row.id).db").path)
             if let old = unique[row.id], old.updated >= row.updated { continue }
             unique[row.id] = row
         }
     }
+    AgyReader.stepCache = AgyReader.stepCache.filter { retained.contains($0.key) }
     let sorted = unique.values.sorted { $0.updated == $1.updated ? $0.id < $1.id : $0.updated > $1.updated }
     return AgyScan(rows: sorted, failed: failed)
 }

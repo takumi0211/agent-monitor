@@ -5,84 +5,155 @@ enum TaskScope: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+// Selection state for the dashboard, kept free of views so it can be tested directly.
+struct Navigation {
+    enum Source { case branch, row }
+    struct Hover: Equatable {
+        let uid: String
+        let source: Source
+    }
+    // The serial makes every request distinct, so revealing the same task twice scrolls twice.
+    struct Jump: Equatable {
+        let uid: String
+        let serial: Int
+    }
+
+    private(set) var scope: TaskScope = .team
+    private(set) var selected: String?
+    private(set) var hover: Hover?
+    private(set) var jump: Jump?
+    private(set) var pin: Session?
+    private(set) var pinSeen: Date?
+    private var serial = 0
+
+    func leads(_ rows:[Session]) -> [Session] {
+        let ids = Set(rows.compactMap(\.parent))
+        return rows.filter { ids.contains($0.uid) }
+    }
+    func lead(_ rows:[Session]) -> Session? {
+        let leads = self.leads(rows)
+        if let chosen = leads.first(where:{ $0.uid == selected }) { return chosen }
+        let waiting = Set(rows.filter(\.attention).compactMap(\.parent))
+        let running = Set(rows.filter { $0.phase == .running }.compactMap(\.parent))
+        return leads.first { waiting.contains($0.uid) }
+            ?? leads.first { $0.phase == .running || running.contains($0.uid) }
+            ?? leads.first
+    }
+    func members(_ rows:[Session]) -> [Session] {
+        guard let lead = self.lead(rows) else { return [] }
+        return rows.filter { $0.parent == lead.uid }
+    }
+    // Team is meaningless without a parent, so it falls back to All.
+    func activeScope(_ rows:[Session]) -> TaskScope {
+        scope == .team && lead(rows) == nil ? .all : scope
+    }
+    func filtered(_ rows:[Session]) -> [Session] {
+        switch activeScope(rows) {
+        case .team: return members(rows)
+        case .all: return rows
+        case .live: return rows.filter { $0.phase == .running || $0.attention }
+        case .waiting: return rows.filter { $0.attention }
+        }
+    }
+    // Only Team depends on the lead, so other lists keep their scroll position when it changes.
+    func listID(_ rows:[Session]) -> String {
+        let active = activeScope(rows)
+        return active.rawValue + (active == .team ? lead(rows)?.uid ?? "" : "")
+    }
+    func inspected(_ rows:[Session]) -> Session? {
+        guard let pin else { return nil }
+        return rows.first { $0.uid == pin.uid } ?? pin
+    }
+
+    mutating func adopt(lead uid:String) { selected = uid }
+    mutating func show(_ value:TaskScope) { scope = value; hover = nil; close() }
+    mutating func showTeam(of uid:String) { selected = uid; show(.team) }
+    mutating func close() { pin = nil; jump = nil }
+    // A completed scroll must not replay when the list or popover reappears.
+    mutating func finish(_ done:Jump) { if jump == done { jump = nil } }
+
+    // A row is already under the pointer or keyboard focus, so activating it never scrolls.
+    mutating func toggle(_ row:Session, seen:Date?) {
+        let closing = pin?.uid == row.uid
+        close()
+        if !closing { pin = row; pinSeen = seen }
+    }
+    // The diagram is replaced by the inspector and may never report the pointer leaving.
+    mutating func reveal(_ node:Session, rows:[Session], seen:Date?) {
+        hover = nil
+        close()
+        pin = node
+        pinSeen = seen
+        // An unlisted target would leave a request that fires whenever its row shows up.
+        guard filtered(rows).contains(where:{ $0.uid == node.uid }) else { return }
+        serial += 1
+        jump = Jump(uid:node.uid,serial:serial)
+    }
+    mutating func revealBranch(_ node:Session, rows:[Session], seen:Date?) {
+        scope = lead(rows) == nil ? .all : .team
+        reveal(node,rows:rows,seen:seen)
+    }
+    // Enter and exit can arrive out of order, so an exit only clears its own target.
+    mutating func track(_ uid:String, _ source:Source, inside:Bool) {
+        let target = Hover(uid:uid,source:source)
+        if inside { hover = target } else if hover == target { hover = nil }
+    }
+    // Keeps the pin at its last observed state, so a vanished task shows when it was last seen.
+    mutating func refresh(_ rows:[Session], at date:Date?) {
+        if let pin, let fresh = rows.first(where:{ $0.uid == pin.uid }) {
+            self.pin = fresh
+            pinSeen = date
+        }
+        if let hover {
+            let visible = hover.source == .row ? filtered(rows) : lead(rows) == nil ? rows : members(rows)
+            if !visible.contains(where:{ $0.uid == hover.uid }) { self.hover = nil }
+        }
+    }
+}
+
 @MainActor struct Dashboard: View {
     @ObservedObject var model: Monitor
     let open: (Session) -> Void
-    @State private var scope: TaskScope = .team
-    @State private var selected: String?
-    @State private var hover: String?
-    @State private var jump: String?
-    @State private var pin: Session?
-    @State private var pinSeen: Date?
-    // Lives here so a draft survives its row leaving the list. The last one is on screen.
-    @State private var drafts = [TaskDraft]()
-    private var inspected: Session? {
-        guard let pin else { return nil }
-        return model.rows.first { $0.uid == pin.uid } ?? pin
-    }
+    @State private var nav = Navigation()
+    // Lives here so a draft survives its row leaving the list.
+    @State private var drafts = TaskDrafts()
+    @State private var showInfo = false
+
+    private var leads: [Session] { nav.leads(model.rows) }
+    private var lead: Session? { nav.lead(model.rows) }
+    private var members: [Session] { nav.members(model.rows) }
+
     private func listed(_ row:Session) -> Bool { model.rows.contains { $0.uid == row.uid } }
-    private func select(_ node:Session) {
-        drafts.removeAll { !$0.changed }
-        if pin?.uid == node.uid { pin = nil; jump = nil }
-        else { pin = node; pinSeen = model.refreshed; jump = node.uid }
+    private func toggle(_ row:Session) {
+        drafts.prune()
+        nav.toggle(row,seen:model.refreshed)
     }
-    // Keeps the pin at its last observed state, so a vanished task shows when it was last seen.
-    private func trackPin() {
-        guard let pin, let fresh = model.rows.first(where:{ $0.uid == pin.uid }) else { return }
-        self.pin = fresh
-        pinSeen = model.refreshed
+    private func reveal(_ node:Session) {
+        drafts.prune()
+        nav.reveal(node,rows:model.rows,seen:model.refreshed)
     }
-    private func edit(_ row:Session) {
-        drafts.removeAll { !$0.changed }
-        if let i = drafts.firstIndex(where:{ $0.id == row.uid }) {
-            let draft = drafts.remove(at:i)
-            drafts.append(draft)
-        } else { drafts.append(TaskDraft(row:row,name:model.name(row),goal:model.goal(row))) }
+    private func revealBranch(_ node:Session) {
+        drafts.prune()
+        nav.revealBranch(node,rows:model.rows,seen:model.refreshed)
     }
-    private func save(_ draft:TaskDraft) {
+    private func edit(_ row:Session) { drafts.begin(row,name:model.name(row),goal:model.goal(row)) }
+    // Return can reach both the text field and the default button; the second call finds no draft.
+    private func save(_ id:String) {
+        guard let draft = drafts.remove(id) else { return }
         if draft.nameChanged { model.rename(draft.row,to:draft.name) }
         if draft.goalChanged { model.setGoal(draft.row,draft.goal) }
-        discard(draft)
     }
-    private func discard(_ draft:TaskDraft) { drafts.removeAll { $0.id == draft.id } }
     private func binding(_ draft:TaskDraft) -> Binding<TaskDraft> {
-        Binding(get:{ drafts.first { $0.id == draft.id } ?? draft }, set:{ value in
-            if let i = drafts.firstIndex(where:{ $0.id == value.id }) { drafts[i] = value }
-        })
+        Binding(get:{ drafts[draft.id] ?? draft }, set:{ drafts.update($0) })
     }
     private func drill(_ row:Session) -> (() -> Void)? {
         guard leads.contains(where: { $0.uid == row.uid }) else { return nil }
-        return { selected = row.uid; scope = .team; pin = nil; jump = nil; hover = nil }
+        return { nav.showTeam(of:row.uid) }
     }
-    private var leads: [Session] {
-        let ids = Set(model.rows.compactMap(\.parent))
-        return model.rows.filter { ids.contains($0.uid) }
-    }
-    private var lead: Session? {
-        leads.first { $0.uid == selected } ?? leads.first { leader in
-            model.rows.contains { $0.parent == leader.uid && $0.attention }
-        } ?? leads.first { leader in
-            leader.phase == .running || model.rows.contains { $0.parent == leader.uid && $0.phase == .running }
-        } ?? leads.first
-    }
-    private var members: [Session] {
-        guard let lead else { return [] }
-        return model.rows.filter { $0.parent == lead.uid }
-    }
-    @State private var showInfo = false
 
     init(model: Monitor, open: @escaping (Session) -> Void) {
         self.model = model
         self.open = open
-    }
-
-    private var filtered: [Session] {
-        switch scope {
-        case .team: return lead == nil ? model.rows : members
-        case .all: return model.rows
-        case .live: return model.rows.filter { $0.phase == .running || $0.attention }
-        case .waiting: return model.rows.filter { $0.attention }
-        }
     }
 
     private var updatedText: String {
@@ -105,38 +176,39 @@ enum TaskScope: String, CaseIterable, Identifiable {
                     Spacer()
                     footer
                 }.frame(height:28)
-                if let draft = drafts.last {
+                if let draft = drafts.current {
                     Spacer()
-                    TaskEditor(draft:binding(draft),listed:listed(draft.row),save:{ save(drafts.last ?? draft) },cancel:{ discard(draft) })
+                    TaskEditor(draft:binding(draft),listed:listed(draft.row),save:{ save(draft.id) },cancel:{ drafts.remove(draft.id) })
                         .id(draft.id)
                     Spacer()
-                } else if let row = inspected {
+                } else if let row = nav.inspected(model.rows) {
                     Spacer()
-                    Inspector(row:row, model:model, lastSeen:listed(row) ? nil : pinSeen ?? row.updated,
-                              back:{ pin = nil; jump = nil }, open:{ if listed(row) { open(row) } },drill:drill(row))
+                    Inspector(row:row, model:model, lastSeen:listed(row) ? nil : nav.pinSeen ?? row.updated,
+                              back:{ nav.close() }, open:{ if listed(row) { open(row) } },drill:drill(row))
                 } else {
                     Hero(rows:model.rows).frame(height:82).padding(.top,10)
                     Spacer()
-                    Branches(parent:lead,children:members,hover:$hover, choose:{ node in
-                        scope = lead == nil ? .all : .team
-                        select(node)
-                    }, open:select).environmentObject(model)
+                    Branches(parent:lead,children:members,hover:nav.hover?.uid,
+                             track:{ nav.track($0,.branch,inside:$1) },
+                             choose:revealBranch,open:reveal).environmentObject(model)
                     Spacer()
                     ActivityChart(rows:model.rows,now:model.refreshed ?? Date())
                 }
             }.frame(width:340)
             VStack(alignment:.leading,spacing:12) {
                 header.frame(height:28)
-                TaskList(rows:filtered,open:select,edit:edit,hover:$hover,jump:jump)
-                    .environmentObject(model).id(scope.rawValue + (lead?.uid ?? ""))
+                TaskList(rows:nav.filtered(model.rows),open:toggle,edit:edit,
+                         hover:nav.hover?.uid,track:{ nav.track($0,.row,inside:$1) },
+                         pinned:nav.pin?.uid,jump:nav.jump,finish:{ nav.finish($0) })
+                    .environmentObject(model).id(nav.listID(model.rows))
             }.frame(width:340)
         }.padding(22)
         .frame(width:748,height:514)
         .background(backdrop)
-        .onChange(of:model.refreshed) { trackPin() }
+        .onChange(of:model.refreshed) { nav.refresh(model.rows,at:model.refreshed) }
         .onChange(of:lead?.uid,initial:true) { _,uid in
-            if let uid { selected = uid }
-            if CommandLine.arguments.contains("--capture") && CommandLine.arguments.contains("--inspect-test"),let item = members.first { select(item) }
+            if let uid { nav.adopt(lead:uid) }
+            if CommandLine.arguments.contains("--capture") && CommandLine.arguments.contains("--inspect-test"),let item = members.first { reveal(item) }
         }
         .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
         .preferredColorScheme(.dark)
@@ -166,10 +238,10 @@ enum TaskScope: String, CaseIterable, Identifiable {
 
     private var header: some View {
         HStack(spacing: 0) {
-            if scope == .team, let lead {
+            if nav.scope == .team, let lead {
                 Menu {
                     ForEach(leads,id: \.uid) { item in
-                        Button(model.name(item)) { selected = item.uid; jump = nil; pin = nil }
+                        Button(model.name(item)) { nav.showTeam(of:item.uid) }
                     }
                 } label: {
                     Text(model.name(lead)).lineLimit(1).font(.system(size:12,weight:.medium))
@@ -188,8 +260,8 @@ enum TaskScope: String, CaseIterable, Identifiable {
     }
 
     private func scopeButton(_ tab: TaskScope) -> some View {
-        let selected: Bool = (lead == nil && scope == .team ? .all : scope) == tab
-        return Button { scope = tab; hover = nil; jump = nil; pin = nil } label: {
+        let selected: Bool = nav.activeScope(model.rows) == tab
+        return Button { nav.show(tab) } label: {
             Text(tab == .waiting && model.waiting > 0 ? "Wait (\(model.waiting))" : tab.rawValue)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(tab == .waiting && model.waiting > 0 ? Color(red:0.97,green:0.75,blue:0.40) : selected ? Color.ink : Color.muted)

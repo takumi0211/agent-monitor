@@ -2,8 +2,7 @@ import Foundation
 import SQLite3
 
 // Fixture tests for state transitions. Reads nothing outside a temporary directory.
-// swiftc -parse-as-library Core.swift Claude.swift Codex.swift Tests/EventChecks.swift -o build/event-check
-@main struct EventChecks {
+struct EventChecks {
     typealias Row = [String: Any]
 
     static let now = Date()
@@ -29,12 +28,23 @@ import SQLite3
 
     static func write(_ rows: [Row], _ url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try encode(rows).write(to: url)
+    }
+
+    static func append(_ rows: [Row], _ url: URL) throws {
+        let file = try FileHandle(forWritingTo: url)
+        defer { try? file.close() }
+        try file.seekToEnd()
+        try file.write(contentsOf: encode(rows))
+    }
+
+    static func encode(_ rows: [Row]) throws -> Data {
         var data = Data()
         for row in rows {
             data.append(try JSONSerialization.data(withJSONObject: row, options: .sortedKeys))
             data.append(10)
         }
-        try data.write(to: url)
+        return data
     }
 
     // MARK: Claude Code
@@ -55,8 +65,8 @@ import SQLite3
          "message": ["id": "end", "stop_reason": "end_turn", "content": [["type": "text", "text": "ok"]]] as Row]
     }
 
-    // status nil means the parent process is gone.
-    static func claude(status: String?, parent: [Row], child: [Row]? = nil, finished: Bool? = nil) throws -> (parent: Session?, child: Session?) {
+    // status nil means the parent process is gone. `began` is the age of the parent process.
+    static func claude(status: String?, parent: [Row], child: [Row]? = nil, finished: Bool? = nil, began: Double = 3600) throws -> (parent: Session?, child: Session?) {
         let base = root.appendingPathComponent(UUID().uuidString)
         let project = base.appendingPathComponent("projects/demo")
         try write(parent, project.appendingPathComponent("P.jsonl"))
@@ -72,7 +82,7 @@ import SQLite3
             if let finished { meta["finished"] = finished }
             try write([meta], directory.appendingPathComponent("agent-a.meta.json"))
         }
-        let rows = readClaude(now: now, base: base)
+        let rows = readClaude(now: now, base: base, processStart: now.addingTimeInterval(-began))
         return (rows.first { $0.id == "P" }, rows.first { $0.id == "P/agent-a" })
     }
 
@@ -108,6 +118,57 @@ import SQLite3
         expect("child interrupted", try child("busy", [user(800, "Work"), use(20, "t"), user(10, "[Request interrupted by user]")]), .idle)
     }
 
+    static func claudeResumed() throws {
+        print("Claude resumed process")
+        let turn = [user(900, "Go"), reply(800)]
+        func child(_ rows: [Row], began: Double) throws -> Session? {
+            try claude(status: "busy", parent: turn, child: rows, began: began).child
+        }
+        let open = [user(800, "Work"), use(60, "t")]
+        let stale = try child(open, began: 30)
+        expect("open tool from the old process", stale?.phase, .unknown)
+        expect("no tool", stale?.tool, nil)
+        expect("no live interval", stale?.intervals.count, 0)
+        expect("no open tool, old process", try child(open + [result(50, "t")], began: 30)?.phase, .unknown)
+        expect("same process", try child(open, began: 70)?.phase, .running)
+        expect("child active after resume", try child(open + [user(20, "More"), use(10, "u")], began: 30)?.phase, .running)
+        expect("ended before resume", try child([user(800, "Work"), reply(60)], began: 30)?.phase, .done)
+    }
+
+    static func claudeCache() throws {
+        print("Claude child cache")
+        let base = root.appendingPathComponent(UUID().uuidString)
+        let project = base.appendingPathComponent("projects/demo")
+        let log = project.appendingPathComponent("P/subagents/agent-a.jsonl")
+        try write([user(900, "Go"), reply(800)], project.appendingPathComponent("P.jsonl"))
+        try write([["sessionId": "P", "pid": Int(getpid()), "status": "busy"]], base.appendingPathComponent("sessions/P.json"))
+        try write([["description": "Child"]], project.appendingPathComponent("P/subagents/agent-a.meta.json"))
+        let reader = ClaudeReader(root: base, processStart: now.addingTimeInterval(-3600))
+        // Replace the content without changing size, date or inode: only a reparse can notice.
+        func put(_ name: String, _ modified: Double) throws {
+            let rows = [user(800, "Work"), use(10, "t", name)]
+            if FileManager.default.fileExists(atPath: log.path) {
+                let copy = log.appendingPathExtension("tmp")
+                try write(rows, copy)
+                let file = try FileHandle(forWritingTo: log)
+                try file.write(contentsOf: Data(contentsOf: copy))
+                try file.close()
+                try FileManager.default.removeItem(at: copy)
+            } else { try write(rows, log) }
+            let date = Date(timeIntervalSince1970: now.timeIntervalSince1970.rounded(.down) + modified)
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: log.path)
+        }
+        func tool(_ later: Double) -> String? {
+            reader.scan(now.addingTimeInterval(later)).first { $0.id == "P/agent-a" }?.tool
+        }
+        try put("Bash", -10)
+        expect("first scan", tool(0), "Bash")
+        try put("Grep", -10)
+        expect("unchanged log survives a new listing", tool(16), "Bash")
+        try put("Grep", -5)
+        expect("changed log is reparsed", tool(32), "Grep")
+    }
+
     static func claudeInterruptions() throws {
         print("Claude interruptions")
         for text in ["[Request interrupted by user]", "[Request interrupted by user for tool use]"] {
@@ -136,9 +197,11 @@ import SQLite3
 
     // MARK: Codex
 
-    static func event(_ ago: Double, _ kind: String, _ call: String? = nil) -> Row {
-        var payload: Row = ["type": kind]
+    static func event(_ ago: Double, _ kind: String, _ call: String? = nil, turn: String? = nil, extra: Row = [:]) -> Row {
+        var payload = extra
+        payload["type"] = kind
         if let call { payload["call_id"] = call }
+        if let turn { payload["turn_id"] = turn }
         return ["type": "event_msg", "timestamp": iso(ago), "payload": payload]
     }
     static func call(_ ago: Double, _ id: String, _ name: String = "shell") -> Row {
@@ -148,8 +211,13 @@ import SQLite3
         ["type": "response_item", "timestamp": iso(ago), "payload": ["type": "function_call_output", "call_id": id]]
     }
 
-    // `quiet` is the age of the last write to both the log and the database.
-    static func codex(_ rows: [Row], quiet: Double = 1) throws -> Session? {
+    // `quiet` is the age of the last write to both the log and the database, `created` that of the thread.
+    static func codex(_ rows: [Row], quiet: Double = 1, created: Double = 1, agent: String = "''", source: String = "cli") throws -> Session? {
+        let home = try codexHome(rows, quiet: quiet, created: created, agent: agent, source: source)
+        return readCodex(now: now, base: home.base).first
+    }
+
+    static func codexHome(_ rows: [Row], quiet: Double = 1, created: Double = 1, agent: String = "''", source: String = "cli") throws -> (base: URL, log: URL) {
         let base = root.appendingPathComponent(UUID().uuidString)
         let file = base.appendingPathComponent("sessions/rollout.jsonl")
         try write(rows, file)
@@ -159,11 +227,11 @@ import SQLite3
         defer { sqlite3_close(db) }
         let stamp = written.timeIntervalSince1970
         for sql in ["CREATE TABLE threads(id,rollout_path,name,title,cwd,updated_at,created_at,agent_path,source,archived)",
-                    "INSERT INTO threads VALUES('C','\(file.path)','','Demo','/tmp/demo',\(stamp),\(stamp),'','cli',0)"] {
+                    "INSERT INTO threads VALUES('C','\(file.path)','','Demo','/tmp/demo',\(stamp),\(now.timeIntervalSince1970 - created),\(agent),'\(source)',0)"] {
             if db == nil { precondition(sqlite3_open(base.appendingPathComponent("state_5.sqlite").path, &db) == SQLITE_OK) }
             precondition(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
         }
-        return readCodex(now: now, base: base).first
+        return (base, file)
     }
 
     static func codexApprovals() throws {
@@ -197,6 +265,93 @@ import SQLite3
         expect("next turn", try phase([ask, event(60, "task_complete"), event(50, "task_started")]), .running)
     }
 
+    static func codexPendingTool() throws {
+        print("Codex pending tool")
+        let start = event(100, "task_started")
+        func check(_ name: String, _ rows: [Row], _ phase: Phase, _ tool: String?) throws {
+            let row = try codex([start] + rows)
+            expect(name, row?.phase, phase)
+            expect("  tool", row?.tool, tool)
+        }
+        // "alpha" sorts first, so picking any open call would name the wrong tool.
+        let calls = [call(95, "a", "alpha"), call(94, "b", "beta")]
+        let ask = event(80, "exec_approval_request")
+        let askB = event(80, "exec_approval_request", "b")
+        try check("known ID, parallel call", calls + [askB], .approval, "beta")
+        try check("known ID, other call ends", calls + [askB, output(70, "a")], .approval, "beta")
+        try check("known ID resolved", calls + [askB, output(70, "b")], .running, "alpha")
+        try check("known ID without a call", calls + [event(80, "exec_approval_request", "z")], .approval, nil)
+        try check("two approvals", calls + [askB, event(79, "exec_approval_request", "a")], .approval, nil)
+        try check("approval outranks input", calls + [event(81, "request_user_input", "a"), askB], .approval, "beta")
+        try check("input call", calls + [call(80, "c", "request_user_input")], .waiting, "request_user_input")
+        try check("anonymous, two candidates", calls + [ask], .approval, nil)
+        try check("anonymous, one candidate left", calls + [ask, output(70, "a")], .approval, "beta")
+        try check("anonymous, other call executing", calls + [event(90, "exec_command_begin", "a"), ask], .approval, "beta")
+        try check("anonymous, no candidate", [ask, call(70, "a", "alpha")], .approval, nil)
+        try check("anonymous, same tool twice", [call(95, "a"), call(94, "b"), ask], .approval, "shell")
+        try check("no request", calls, .running, "alpha")
+        try check("input call cannot own approval",
+                  [call(95, "a", "alpha"), call(90, "c", "request_user_input"), ask, output(70, "a")],
+                  .waiting, "request_user_input")
+    }
+
+    static func codexTurns() throws {
+        print("Codex turn IDs")
+        let turns = [event(100, "task_started", turn: "old"), event(90, "task_started", turn: "new"), call(85, "a", "alpha")]
+        func phase(_ rows: [Row]) throws -> Phase? { try codex(turns + rows)?.phase }
+        for kind in ["exec_approval_request", "request_user_input", "task_complete"] {
+            expect("late \(kind)", try phase([event(80, kind, turn: "old")]), .running)
+        }
+        for turn in ["new", "", nil] as [String?] {
+            let ask = event(80, "exec_approval_request", "a", turn: turn)
+            expect("approval, turn \(turn ?? "missing")", try phase([ask]), .approval)
+            expect("  resolved", try phase([ask, event(70, "exec_command_begin", "a", turn: turn)]), .running)
+        }
+        expect("current turn ends", try phase([event(80, "task_complete", turn: "new")]), .done)
+    }
+
+    // Only the last 12 MB are read at first, so the start event must be recovered from before that.
+    static func codexTail() throws {
+        print("Codex long log")
+        let filler: Row = ["type": "filler", "text": String(repeating: "x", count: 100_000)]
+        for turn in ["mine", ""] {
+            let rows = [event(100, "task_started", turn: turn)] + Array(repeating: filler, count: 130) + [call(50, "a", "alpha")]
+            let home = try codexHome(rows)
+            let reader = CodexReader(root: home.base)
+            func scan() -> Session? { reader.scan(now: now).first }
+
+            let first = scan()
+            expect("turn '\(turn)' running", first?.phase, .running)
+            expect("  tool", first?.tool, "alpha")
+            expect("  start recovered", near(first?.intervals.last, 100, 0), true)
+            if !turn.isEmpty {
+                try append([event(40, "task_complete", turn: "older")], home.log)
+                expect("  late completion", scan()?.phase, .running)
+            }
+            try append([event(30, "task_complete", turn: turn.isEmpty ? "new" : turn)], home.log)
+            expect("  completed", scan()?.phase, .done)
+        }
+    }
+
+    static func codexSpawned() throws {
+        print("Codex spawned thread without agent path")
+        let source = #"{"subagent":{"thread_spawn":{"parent_thread_id":"PARENT"}}}"#
+        let old: Row = ["started_at": now.timeIntervalSince1970 - 500]
+        let usage: Row = ["info": ["last_token_usage": ["output_tokens": 50]] as Row]
+        // The parent's history is replayed with new envelope timestamps.
+        let replay = [event(99, "task_started", extra: old), call(99, "p"),
+                      event(99, "exec_approval_request", "p"), event(50, "token_count", extra: usage)]
+        for agent in ["NULL", "''"] {
+            let row = try codex(replay, created: 100, agent: agent, source: source)
+            expect("parent", row?.parent, Provider.codex.rawValue + "PARENT")
+            expect("replayed approval ignored", row?.phase, .unknown)
+            expect("replayed usage ignored", row?.tokens, nil)
+            let own = try codex(replay + [event(40, "task_started")], created: 100, agent: agent, source: source)
+            expect("own turn", own?.phase, .running)
+            expect("note", own?.note, "Subagent")
+        }
+    }
+
     static func codexQuiet() throws {
         print("Codex long calls")
         let start = event(4000, "task_started")
@@ -212,11 +367,17 @@ import SQLite3
         expect("open call 61 min", try codex([start, call(3660, "a")], quiet: 3660)?.phase, .unknown)
     }
 
-    static func main() throws {
+    static func run() throws {
         defer { try? FileManager.default.removeItem(at: root) }
         try claudeChildren()
+        try claudeResumed()
+        try claudeCache()
         try claudeInterruptions()
         try codexApprovals()
+        try codexPendingTool()
+        try codexTurns()
+        try codexTail()
+        try codexSpawned()
         try codexQuiet()
         print(failures == 0 ? "PASS" : "FAILED \(failures) checks")
         if failures > 0 {

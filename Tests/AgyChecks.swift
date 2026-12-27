@@ -43,7 +43,7 @@ final class Fixture {
     func lock(_ table: String) { sql("BEGIN EXCLUSIVE; DELETE FROM \(table)") }
 }
 
-@main struct AgyChecks {
+struct AgyChecks {
     static func main() throws {
         let top = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: top) }
@@ -123,7 +123,9 @@ final class Fixture {
         store.add(id, now.addingTimeInterval(-2))
         let steps = try Fixture.steps(root, "antigravity", id)
         steps.step(7, "NULL")
-        steps.step(6, blob(now.addingTimeInterval(-10), 42))
+        // An unrelated negative protobuf field precedes the timestamp and usage.
+        let data = blob(now.addingTimeInterval(-10), 42)
+        steps.step(6, "X'10" + String(repeating: "FF", count: 9) + "01" + data.dropFirst(2))
         steps.step(5, "zeroblob(65537)")
         steps.step(4, "X''")
         steps.step(3, blob(now.addingTimeInterval(-20), 8))
@@ -231,6 +233,14 @@ final class Fixture {
 
         steps.sql("ROLLBACK")
         precondition(readAgy(now: now, base: root) == good)
-        print("Locked steps / recovery OK")
+        let later = now.addingTimeInterval(55)
+        let aged = readAgy(now: later, base: root)
+        precondition(aged.first?.tokens == nil && aged.first?.intervals.count == 1)
+        steps.sql("PRAGMA journal_mode=WAL")
+        steps.step(2, blob(now.addingTimeInterval(-3), 7))
+        precondition(readAgy(now: later, base: root).first?.tokens == 7)
+        steps.step(3, blob(now.addingTimeInterval(-2), 5))
+        precondition(readAgy(now: later, base: root).first?.tokens == 12)
+        print("Locked steps / recovery / expiry / WAL updates OK")
     }
 }

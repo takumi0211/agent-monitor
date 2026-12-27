@@ -10,6 +10,12 @@ private let activityKinds: Set<String> = [
     "patch_apply_begin", "patch_apply_end"
 ]
 
+// Older logs write an empty ID when the turn is unknown.
+private func knownTurn(_ payload: Event) -> String? {
+    guard let id = payload["turn_id"] as? String, !id.isEmpty else { return nil }
+    return id
+}
+
 private struct Rollout {
     var offset: UInt64 = 0
     var inode: UInt64 = 0
@@ -36,6 +42,27 @@ private struct Rollout {
     // Where the tail began, until the missing start event has been searched for.
     var edge: UInt64?
 
+    // The tool to show for the current phase. While a request is open, only the calls it may
+    // belong to count, and the name is nil unless all of them agree on it.
+    var tool: String? {
+        guard phase == .approval || phase == .waiting else {
+            return phase == .running ? calls.values.sorted().first : nil
+        }
+        var names = Set<String>()
+        for (call, kind) in pending where kind == phase {
+            guard let name = calls[call] else { return nil }
+            names.insert(name)
+        }
+        for item in anonymous where item.phase == phase {
+            if item.calls.isEmpty { return nil }
+            for call in item.calls {
+                guard let name = calls[call] else { return nil }
+                names.insert(name)
+            }
+        }
+        return names.count == 1 ? names.first : nil
+    }
+
     private mutating func settle() {
         let open = Array(pending.values) + anonymous.map { $0.phase }
         if open.isEmpty { phase = .running }
@@ -44,7 +71,11 @@ private struct Rollout {
 
     private mutating func ask(_ next: Phase, call: String?) {
         if let call { pending[call] = next }
-        else { anonymous.append((phase: next, calls: Set(calls.keys).subtracting(executing))) }
+        else {
+            // A call already waiting for something else cannot own this request.
+            let open = calls.keys.filter { !executing.contains($0) && (pending[$0] ?? next) == next }
+            anonymous.append((phase: next, calls: Set(open)))
+        }
         settle()
     }
 
@@ -82,7 +113,9 @@ private struct Rollout {
         // Until a subagent starts its own turn, requests and usage belong to the replayed parent.
         let live = since == .distantPast || tail || phase != .unknown
         let call = payload["call_id"] as? String
-        let turnID = payload["turn_id"] as? String
+        let turnID = knownTurn(payload)
+        // A late event of an older turn must not end the current one or open a request in it.
+        if kind != "task_started", kind != "turn_started", let turn, let turnID, turn != turnID { return }
 
         if live, let call {
             if kind == "function_call" || kind == "custom_tool_call", let name = payload["name"] as? String {
@@ -103,8 +136,6 @@ private struct Rollout {
             phase = .running
             pending.removeAll(); anonymous.removeAll(); executing.removeAll()
         case "task_complete", "turn_complete", "turn_aborted", "task_failed":
-            // A late completion of an older turn must not end the current one.
-            if let turn, let turnID, turn != turnID { return }
             start = begun ?? start
             if let start, stamp > start { ranges.append(DateInterval(start: start, end: stamp)) }
             if kind == "turn_aborted" { phase = .idle }
@@ -174,7 +205,7 @@ private struct Rollout {
             let value: Date = begun ?? stamp
             guard value >= since else { return }
             start = value
-            turn = payload["turn_id"] as? String
+            turn = knownTurn(payload)
             return
         }
     }
@@ -219,7 +250,8 @@ private struct Rollout {
     }
 }
 
-private final class CodexReader: @unchecked Sendable {
+// Internal so that fixture tests can scan a growing log with one cache.
+final class CodexReader: @unchecked Sendable {
     private var cache = [String: Rollout]()
     private let lock = NSLock()
     private let clock = ISO8601DateFormatter()
@@ -257,7 +289,13 @@ private final class CodexReader: @unchecked Sendable {
             let id = field(0), path = field(1), cwd = field(3), agent = field(6)
             guard path.hasPrefix(root.path + "/sessions/"), path.hasSuffix(".jsonl") else { continue }
             if cwd.contains("/AgentLuna-") { continue }
-            let since = agent.isEmpty ? Date.distantPast : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 5))
+            // Spawned threads may lack an agent path, so the source alone can prove a parent.
+            var parent: String?
+            if let src = try? JSONSerialization.jsonObject(with:Data(field(7).utf8)) as? Event,
+               let sub = src["subagent"] as? Event, let spawn = sub["thread_spawn"] as? Event,
+               let owner = spawn["parent_thread_id"] as? String { parent = Provider.codex.rawValue + owner }
+            let isChild = parent != nil || !agent.isEmpty
+            let since = isChild ? Date(timeIntervalSince1970: sqlite3_column_double(stmt, 5)) : Date.distantPast
             var log = cache[id] ?? Rollout()
             do { try autoreleasepool { try log.refresh(path: path, since: since, now: now, clock: clock) } }
             catch { log = Rollout() }
@@ -266,10 +304,6 @@ private final class CodexReader: @unchecked Sendable {
             let fallback = agent.isEmpty ? URL(fileURLWithPath: cwd).lastPathComponent : String(agent.split(separator: "/").last ?? "Codex")
             let title = String((name.isEmpty ? fallback : name).prefix(90))
             let stamp = log.updated == .distantPast ? updated : log.updated
-            var parent: String?
-            if !agent.isEmpty, let src = try? JSONSerialization.jsonObject(with:Data(field(7).utf8)) as? Event,
-               let sub = src["subagent"] as? Event, let spawn = sub["thread_spawn"] as? Event,
-               let owner = spawn["parent_thread_id"] as? String { parent = Provider.codex.rawValue + owner }
             var phase = log.phase
             // A request writes nothing while it waits for the user, so silence is normal there.
             let seen: Date = max(max(updated, stamp), log.touched)
@@ -293,11 +327,11 @@ private final class CodexReader: @unchecked Sendable {
             if phase == .unknown { note = "Status unavailable" }
             else if !log.anonymous.isEmpty {
                 note = "Unconfirmed wait · last log " + stamp.formatted(date:.abbreviated,time:.standard)
-            } else if !agent.isEmpty { note = "Subagent" }
+            } else if isChild { note = "Subagent" }
             result.append(Session(id: id, provider: .codex, title: agent.isEmpty ? title : fallback, phase: phase, started: log.start,
                                   updated: stamp, tokens: tokens, intervals: intervals, cwd: cwd,
                                   note: note, cli: field(7) == "cli", parent: parent,
-                                  tool: activePhases.contains(phase) ? log.calls.values.sorted().first : nil, recentTools:log.recentTools,request:log.requestText))
+                                  tool: activePhases.contains(phase) ? log.tool : nil, recentTools:log.recentTools,request:log.requestText, rolloutPath:field(7) == "cli" ? path : nil))
         }
         let ids = Set(result.map(\.id))
         cache = cache.filter { ids.contains($0.key) }

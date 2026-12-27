@@ -2,9 +2,44 @@ import AppKit
 import ApplicationServices
 import Darwin
 
+extension Session {
+    /// A native child runs in its CLI ancestor's terminal. A linked task may
+    /// belong to an entirely different app, so never follow a report-only link.
+    func focusTarget(in rows: [Session]) -> Session {
+        var target = self
+        var seen = Set([uid])
+        while let owner = target.nativeParent, seen.insert(owner).inserted,
+              let parent = rows.first(where: { $0.uid == owner && $0.provider == provider }) {
+            target = parent
+        }
+        return target.cli ? target : self
+    }
+}
+
+enum RolloutOwner {
+    // Resolve only on demand. Never guess when several processes hold the log.
+    static func find(path: String, processName: String = "codex") -> pid_t? {
+        guard !path.isEmpty else { return nil }
+        var pids = [pid_t](repeating: 0, count: 64)
+        let size = pids.count * MemoryLayout<pid_t>.stride
+        let bytes = pids.withUnsafeMutableBytes {
+            proc_listpidspath(UInt32(PROC_UID_ONLY), getuid(), path, 0, $0.baseAddress, Int32(size))
+        }
+        guard bytes > 0, bytes < size else { return nil }
+        let matches = Set(pids.prefix(Int(bytes) / MemoryLayout<pid_t>.stride).filter { pid in
+            guard pid > 1, pid != getpid() else { return false }
+            var buffer = [CChar](repeating: 0, count: 256)
+            guard proc_name(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
+            return String(cString: buffer) == processName
+        })
+        return matches.count == 1 ? matches.first : nil
+    }
+}
+
 @MainActor func focusSession(_ row: Session) -> Bool {
     if row.cli {
-        guard let pid = row.pid, let app = terminalApp(for: pid) else { return false }
+        let owner = row.pid ?? row.rolloutPath.flatMap { RolloutOwner.find(path: $0) }
+        guard let pid = owner, let app = terminalApp(for: pid) else { return false }
         return bringForward(app, title: row.title)
     }
     if row.provider == .codex, UUID(uuidString: row.id) != nil,

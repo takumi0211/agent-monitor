@@ -15,7 +15,8 @@ extension Session {
 struct Branches: View {
     let parent: Session?
     let children: [Session]
-    @Binding var hover: String?
+    let hover: String?
+    let track: (String, Bool) -> Void
     let choose: (Session) -> Void
     let open: (Session) -> Void
     @EnvironmentObject var model: Monitor
@@ -127,7 +128,8 @@ struct Branches: View {
                 }
             }.frame(width:22,height:26).contentShape(Rectangle())
         }.buttonStyle(.plain)
-        .onHover { inside in if inside { hover = node.uid } else if hover == node.uid { hover = nil } }
+        .onHover { track(node.uid,$0) }
+        .onDisappear { track(node.uid,false) }
         .help([model.name(node),model.goal(node),node.phase.label,node.tool ?? ""].filter{!$0.isEmpty}.joined(separator:"\n"))
         .accessibilityLabel(spoken(node))
         .accessibilityHint("Shows details")

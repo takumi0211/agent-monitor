@@ -8,7 +8,7 @@ import SwiftUI
     let open: () -> Void
     let drill: (() -> Void)?
 
-    private let span: TimeInterval = 3600
+    private let span = ActivityWindow.span
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
@@ -18,9 +18,11 @@ import SwiftUI
     }
 
     private func content(now: Date) -> some View {
-        let name: String? = model.name(row)
-        let goal: String? = model.goal(row)
-        let goalText: String = (goal ?? "").isEmpty ? "No goal yet" : (goal ?? "")
+        let goal: String = model.goal(row)
+        let goalText: String = goal.isEmpty ? "No goal yet" : goal
+        let fields: [Field] = self.fields(now)
+        // The panel height is fixed and the subagents button costs about two rows.
+        let rowHeight: CGFloat = fields.count + (drill == nil ? 0 : 2) > 9 ? 19 : 23
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Button(action: back) { Label("Back", systemImage: "chevron.left").contentShape(Rectangle()) }
@@ -35,7 +37,7 @@ import SwiftUI
             .foregroundStyle(Color.muted)
             .frame(height: 23)
 
-            Text(name ?? row.title)
+            Text(model.name(row))
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color.ink)
                 .lineLimit(1)
@@ -50,27 +52,14 @@ import SwiftUI
             Text("GOAL").font(.system(size:10,weight:.medium)).tracking(1.2).foregroundStyle(Color.muted).padding(.top,18)
             Text(goalText)
                 .font(.system(size: 12))
-                .foregroundStyle(goalText == goal ? Color.accentInk : Color.muted)
+                .foregroundStyle(goal.isEmpty ? Color.muted : Color.accentInk)
                 .lineLimit(2)
                 .help(goalText)
                 .padding(.top, 4)
 
             Spacer(minLength: 8)
             VStack(spacing: 0) {
-                if let owner = model.rows.first(where:{ $0.uid == row.parent }) {
-                    line("Lead", model.name(owner))
-                }
-                if let lastSeen { line("Last seen", lastSeen.formatted(date:.omitted,time:.standard)) }
-                line("Elapsed", elapsed)
-                if let start = row.started { line("Started", start.formatted(date:.omitted,time:.standard)) }
-                line(row.phase == .done ? "Finished" : "Last event", row.updated.formatted(date:.omitted,time:.standard))
-                if let tool = row.tool { line("Tool",tool) }
-                if !row.recentTools.isEmpty {
-                    line("Recent",row.recentTools.suffix(4).joined(separator:" · "))
-                }
-                if needsInput { line("Input", input, strong:true) }
-                if lastSeen == nil && (row.phase == .running || row.tokens ?? 0 > 0) { line("Output / min", speed) }
-                line("Summary", luna(now))
+                ForEach(fields) { line($0, height: rowHeight) }
             }
             Spacer(minLength: 6)
             Text("LAST HOUR").font(.system(size:10,weight:.medium)).tracking(1.2).foregroundStyle(Color.muted)
@@ -94,24 +83,52 @@ import SwiftUI
         .frame(width: 340, height: 430, alignment: .topLeading)
     }
 
-    private func line(_ label: String, _ value: String, strong: Bool = false) -> some View {
+    private struct Field: Identifiable {
+        let label: String
+        let value: String
+        var strong = false
+        var id: String { label }
+    }
+
+    private func fields(_ now: Date) -> [Field] {
+        func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .standard) }
+        var result = [Field]()
+        if let owner = model.rows.first(where: { $0.uid == row.parent }) {
+            result.append(Field(label: "Lead", value: model.name(owner)))
+        }
+        if let lastSeen { result.append(Field(label: "Last seen", value: time(lastSeen))) }
+        result.append(Field(label: "Elapsed", value: elapsed))
+        if let start = row.started { result.append(Field(label: "Started", value: time(start))) }
+        result.append(Field(label: row.phase == .done ? "Finished" : "Last event", value: time(row.updated)))
+        if let tool = row.tool { result.append(Field(label: "Tool", value: tool)) }
+        if !row.recentTools.isEmpty {
+            result.append(Field(label: "Recent", value: row.recentTools.suffix(4).joined(separator: " · ")))
+        }
+        if needsInput { result.append(Field(label: "Input", value: input, strong: true)) }
+        if lastSeen == nil && (row.phase == .running || row.tokens ?? 0 > 0) {
+            result.append(Field(label: "Output / min", value: speed))
+        }
+        result.append(Field(label: "Summary", value: luna(now)))
+        return result
+    }
+
+    private func line(_ field: Field, height: CGFloat) -> some View {
         HStack(spacing: 12) {
-            Text(label).foregroundStyle(Color.muted).frame(width: 84, alignment: .leading)
-            Text(value).monospacedDigit().lineLimit(1).truncationMode(.tail)
-                .foregroundStyle(strong ? row.signal : Color.ink)
+            Text(field.label).foregroundStyle(Color.muted).frame(width: 84, alignment: .leading)
+            Text(field.value).monospacedDigit().lineLimit(1).truncationMode(.tail)
+                .foregroundStyle(field.strong ? row.signal : Color.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .help(value)
+                .help(field.value)
         }
         .font(.system(size: 11))
-        .frame(height: 23)
+        .frame(height: height)
         .overlay(alignment: .top) { Rectangle().fill(Color.ink.opacity(0.08)).frame(height: 1) }
         .accessibilityElement(children: .combine)
     }
 
     private func timeBar(now: Date) -> some View {
         let origin: Date = now.addingTimeInterval(-span)
-        let window = DateInterval(start: origin, end: now)
-        let spans: [DateInterval] = row.intervals.compactMap { $0.intersection(with: window) }.filter { $0.duration > 0 }
+        let spans = ActivityWindow.merge(row.intervals, endingAt: now)
         let time = Date.FormatStyle.dateTime.hour().minute()
         return VStack(spacing: 5) {
             Canvas { context, size in
@@ -139,14 +156,7 @@ import SwiftUI
         .accessibilityValue(spans.isEmpty ? "No activity" : "\(clock(spans.reduce(0.0) { $0 + $1.duration })) active")
     }
 
-    private var elapsed: String {
-        guard let lastSeen else { return row.duration }
-        // Session.duration counts to now while active, so stop it at the last sighting.
-        var frozen = row
-        if row.phase == .running || row.attention { frozen.updated = lastSeen }
-        frozen.phase = .unknown
-        return frozen.duration
-    }
+    private var elapsed: String { row.duration(at: lastSeen ?? Date()) }
     private var needsInput: Bool { lastSeen == nil && row.attention }
     private var input: String {
         guard needsInput else { return "Not needed" }
@@ -164,7 +174,6 @@ import SwiftUI
         let age = "\(date.formatted(date: .omitted, time: .shortened)) · \(clock(now.timeIntervalSince(date))) ago"
         return model.enabled ? age : age + " · Off"
     }
-    private func clock(_ text: String?) -> String { text ?? "—" }
     private func clock(_ value: TimeInterval?) -> String {
         guard let value else { return "—" }
         let s = max(0, Int(value))

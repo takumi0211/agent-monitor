@@ -24,6 +24,30 @@ struct TaskDraft: Identifiable {
     private static func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
+// Unsaved edits, one per task. The most recently opened one is on screen.
+struct TaskDrafts {
+    private var items = [TaskDraft]()
+
+    init() {}
+
+    var current: TaskDraft? { items.last }
+    subscript(id: String) -> TaskDraft? { items.first { $0.id == id } }
+
+    mutating func prune() { items.removeAll { !$0.changed } }
+    mutating func begin(_ row: Session, name: String, goal: String) {
+        prune()
+        items.append(remove(row.uid) ?? TaskDraft(row:row,name:name,goal:goal))
+    }
+    // Ignores late text field updates for a draft that was already saved or cancelled.
+    mutating func update(_ draft: TaskDraft) {
+        if let i = items.firstIndex(where:{ $0.id == draft.id }) { items[i] = draft }
+    }
+    @discardableResult mutating func remove(_ id: String) -> TaskDraft? {
+        guard let i = items.firstIndex(where:{ $0.id == id }) else { return nil }
+        return items.remove(at:i)
+    }
+}
+
 struct TaskEditor: View {
     @Binding var draft: TaskDraft
     let listed: Bool
@@ -56,10 +80,10 @@ struct TaskEditor: View {
 
 struct TaskRow: View {
     let row: Session
+    let hovered: Bool
     let open: (Session) -> Void
     let edit: (Session) -> Void
     @EnvironmentObject var model: Monitor
-    @State private var hover = false
 
     private static let logos: [Provider: NSImage] = {
         var result: [Provider: NSImage] = [:]
@@ -105,7 +129,7 @@ struct TaskRow: View {
                         Text(row.sourceLabel).foregroundColor(Color.muted)
                         Circle().fill(tint).frame(width: 4, height: 4)
                         Text(row.phase.label).foregroundColor(tint)
-                        if let tool = row.tool, row.attention || hover {
+                        if let tool = row.tool, row.attention || hovered {
                             Text("· " + tool).foregroundStyle(Color.muted)
                         }
                     }
@@ -124,11 +148,10 @@ struct TaskRow: View {
             }
             .padding(.horizontal, 10)
             .frame(width: 340, height: model.goal(row).isEmpty ? 53.25 : 71.25)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.ink.opacity(hover ? 0.06 : 0)))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.ink.opacity(hovered ? 0.06 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hover = $0 }
         .help(details)
         .contextMenu {
             Button("Edit name & goal…") { edit(row) }

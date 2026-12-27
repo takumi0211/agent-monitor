@@ -16,15 +16,11 @@ private struct AgentReport: Decodable {
     let reasonUpdated: Double?
 }
 
-private func reportUID(_ row: Session) -> String { row.provider.rawValue + row.id }
-
-private func needsAttention(_ phase: Phase) -> Bool { phase == .waiting || phase == .approval }
-
 // Each field expires on its own. While a turn is open, ordinary log output does not supersede a report;
 // a new turn does. Once the log shows a wait or an end, only a report made after that counts.
 private func isFresh(_ stamp: Double?, _ report: AgentReport, _ row: Session, now: Date) -> Bool {
     let time = stamp ?? report.updated
-    guard abs(now.timeIntervalSince1970 - time) <= 120 else { return false }
+    guard (0...120).contains(now.timeIntervalSince1970 - time) else { return false }
     if row.phase == .running || row.phase == .unknown, let started = row.started?.timeIntervalSince1970 {
         return time >= (stamp == nil ? started.rounded(.down) : started)
     }
@@ -71,34 +67,63 @@ func mergeReports(_ rows: [Session], now: Date, directory: URL? = nil) -> [Sessi
     for (i, row) in rows.enumerated() {
         if let key = reportKey(row.provider, row.id), indexByKey[key] == nil { indexByKey[key] = i }
     }
-    var parents: [String: String] = [:]
-    for row in rows { if let parent = row.parent { parents[reportUID(row)] = parent } }
-    for (key, i) in indexByKey.sorted(by: { $0.value < $1.value }) {
+    var proposed: [String: String] = [:]
+    for (key, i) in indexByKey {
         guard let report = reports[key] else { continue }
         if let name = reportText(report.name) { result[i].title = name }
         if let goal = reportText(report.goal) { result[i].goal = goal }
         if let parent = reportText(report.parent),
            let p = indexByKey[parent.lowercased().replacingOccurrences(of: ":", with: "-")] {
-            // 祖先をたどり、自分に戻る親は採用しない
-            var seen: Set<String> = []
-            let own = reportUID(rows[i]), owner = reportUID(rows[p])
-            var cursor: String? = owner
-            while let c = cursor, c != own, seen.insert(c).inserted { cursor = parents[c] }
-            if cursor == nil { result[i].parent = owner; parents[own] = owner }
+            proposed[rows[i].uid] = rows[p].uid
         }
-        let row = rows[i]
-        if let state = report.state, let phase = Phase(rawValue: state),
-           isFresh(report.stateUpdated, report, row, now: now) {
-            // A wait recorded in the log must stay visible until the log itself resolves it.
-            if needsAttention(row.phase), !needsAttention(phase) { continue }
-            result[i].phase = phase
+        report.applyActivity(to: &result[i], at: now)
+    }
+    guard !proposed.isEmpty else { return result }
+    // Detach every replaced edge first so a valid reparenting is order independent.
+    var parents: [String: String] = [:]
+    for row in rows where proposed[row.uid] == nil { parents[row.uid] = row.parent }
+    func link(_ id: String, to parent: String) {
+        var visited = Set([id])
+        var cursor: String? = parent
+        while let node = cursor {
+            guard visited.insert(node).inserted else { return }
+            cursor = parents[node]
         }
-        if let tool = reportText(report.tool), isFresh(report.toolUpdated, report, row, now: now) {
-            result[i].tool = tool
-        }
-        if let reason = reportText(report.reason), isFresh(report.reasonUpdated, report, row, now: now) {
-            result[i].note = reason
-        }
+        parents[id] = parent
+    }
+    for (id, parent) in proposed.sorted(by: { $0.key < $1.key }) {
+        link(id, to: parent)
+    }
+    for i in result.indices where proposed[result[i].uid] != nil {
+        let id = rows[i].uid
+        if parents[id] == nil, let previous = rows[i].parent { link(id, to: previous) }
+        result[i].parent = parents[id]
     }
     return result
+}
+
+private extension AgentReport {
+    func applyActivity(to row: inout Session, at now: Date) {
+        let source = row
+        var ignoredThrough: Double = -.infinity
+        if let state, let phase = Phase(rawValue: state),
+            isFresh(stateUpdated, self, source, now: now) {
+            // Never demote an approval. Suppress details bundled with a conflicting
+            // state, but allow a later standalone reason to explain the wait.
+            if source.attention && phase.rank > source.phase.rank {
+                ignoredThrough = stateUpdated ?? updated
+            } else {
+                row.phase = phase
+            }
+        }
+        if let tool = reportText(tool), (toolUpdated ?? updated) > ignoredThrough,
+            isFresh(toolUpdated, self, source, now: now),
+            !source.attention || source.tool == nil {
+            row.tool = tool
+        }
+        if let reason = reportText(reason), (reasonUpdated ?? updated) > ignoredThrough,
+            isFresh(reasonUpdated, self, source, now: now) {
+            row.note = reason
+        }
+    }
 }

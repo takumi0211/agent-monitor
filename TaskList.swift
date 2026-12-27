@@ -5,8 +5,11 @@ struct TaskList: View {
     let open: (Session) -> Void
     let edit: (Session) -> Void
 
-    @Binding var hover: String?
-    let jump: String?
+    let hover: String?
+    let track: (String, Bool) -> Void
+    let pinned: String?
+    let jump: Navigation.Jump?
+    let finish: (Navigation.Jump) -> Void
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: 17, style: .continuous)
     }
@@ -28,17 +31,29 @@ struct TaskList: View {
             ScrollView(.vertical) {
                 LazyVStack(spacing:0) {
                     ForEach(rows,id:\.uid) { row in
-                        TaskRow(row:row,open:open,edit:edit)
-                            .background(Color.accentInk.opacity(hover == row.uid || (hover == nil && jump == row.uid) ? 0.09 : 0))
-                            .onHover { inside in
-                                if inside { hover = row.uid } else if hover == row.uid { hover = nil }
-                            }
-                            .id(row.uid)
-                        if row.uid != rows.last?.uid { divider }
+                        // One view per element lets the lazy stack resolve offscreen targets.
+                        VStack(spacing:0) {
+                            TaskRow(row:row,hovered:hover == row.uid,open:open,edit:edit)
+                                .background(Color.accentInk.opacity(pinned == row.uid ? 0.14 : hover == row.uid ? 0.09 : 0))
+                                .onHover { track(row.uid,$0) }
+                                .onDisappear { track(row.uid,false) }
+                                .accessibilityAddTraits(pinned == row.uid ? .isSelected : [])
+                            if row.uid != rows.last?.uid { divider }
+                        }.id(row.uid)
                     }
                 }
-            }.onChange(of:jump,initial:true) { _, target in
-                if let target,hover == nil { proxy.scrollTo(target,anchor:.center) }
+            }
+            // Also runs when a scope change creates a new list, once that list is on screen.
+            .task(id:jump) { @MainActor in
+                guard let jump else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(jump.uid,anchor:.center)
+                // Row heights are estimates until realized, so settle once after layout.
+                try? await Task.sleep(for:.milliseconds(50))
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(jump.uid,anchor:.center)
+                finish(jump)
             }
         }
     }
