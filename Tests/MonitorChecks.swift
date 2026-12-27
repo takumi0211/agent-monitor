@@ -3,6 +3,8 @@ import Foundation
 @MainActor
 enum MonitorChecks {
     static func run() throws {
+        precondition(OutputRate.formatted(3098) == 51.6.formatted(.number.precision(.fractionLength(1))))
+        precondition(OutputRate.formatted(1) == 0.02.formatted(.number.precision(.fractionLength(2))))
         let suite = "AgentTests-" + UUID().uuidString
         let settings = UserDefaults(suiteName: suite)!
         defer { settings.removePersistentDomain(forName: suite) }

@@ -117,7 +117,7 @@ import SwiftUI
         }
         if lastSeen == nil && row.attention { result.append(Field(label: "Input", value: input, strong: true)) }
         if lastSeen == nil && (row.phase == .running || row.tokens ?? 0 > 0) {
-            result.append(Field(label: "Output / min", value: speed))
+            result.append(Field(label: "Output rate", value: speed))
         }
         result.append(Field(label: "Summary", value: luna(now)))
         return result
@@ -176,7 +176,7 @@ import SwiftUI
     }
     private var speed: String {
         guard let tokens = row.tokens else { return "—" }
-        return tokens.formatted() + " tok/min"
+        return OutputRate.formatted(tokens) + " token/s"
     }
     private func luna(_ now: Date) -> String {
         guard let date = model.validBrief(row)?.date else { return model.enabled ? "Not yet" : "Off" }

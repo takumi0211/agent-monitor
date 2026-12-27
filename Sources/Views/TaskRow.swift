@@ -53,8 +53,7 @@ struct TaskRow: View {
 
     private var rate: String? {
         guard row.phase == .running, let n = row.tokens else { return nil }
-        let count: String = n >= 1000 ? String(format: "%.1fk", Double(n) / 1000) : String(n)
-        return count + (nested ? " tok/m" : " tokens/min")
+        return OutputRate.formatted(n) + " token/s"
     }
 
     private var details: String {

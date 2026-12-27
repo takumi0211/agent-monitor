@@ -12,7 +12,7 @@ Agent reads recent activity from local records. It generally covers the last 24 
 
 An Antigravity CLI print job can start before its index entry exists. Agent checks for an open conversation presence file held by the current user's `agy` process. It merges the live job with the index by conversation ID. An old lock file alone never counts as activity. Agent reads local process arguments to identify print mode and model flags for supported CLIs. It does not persist command lines. The optional expanded summary scope can use the request following a print flag. Unindexed jobs without an identifiable open presence file can be missed.
 
-**Output / min** estimates output tokens from running tasks over the last 60 seconds. The ≥ symbol indicates partial coverage. A dash means the count is unknown.
+**Token/s** shows the average output tokens per second over the last 60 seconds. The dashboard adds the known counts from running tasks before dividing by 60. The ≥ symbol indicates partial coverage. A dash means the count is unknown.
 
 Completed tasks leave the list and tree after ten minutes. Failed, idle and unknown tasks leave after five minutes. This leaves the original logs untouched. **Activity** combines overlapping intervals per provider over the last 24 hours and can include waiting time. Antigravity estimates rely on step metadata. On restart, only intervals recoverable from available local logs are shown.
 

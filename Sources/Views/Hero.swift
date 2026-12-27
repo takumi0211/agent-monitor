@@ -12,7 +12,7 @@ struct Hero: View {
         guard !known.isEmpty else { return "—" }
         let total: Int = known.reduce(0, +)
         let prefix: String = known.count < live.count ? "≥" : ""
-        return prefix + total.formatted(.number.grouping(.automatic))
+        return prefix + OutputRate.formatted(total)
     }
 
     var body: some View {
@@ -38,8 +38,8 @@ struct Hero: View {
                     waiting > 0 ? Color(red: 0.97, green: 0.75, blue: 0.40) : Color.muted
                 )
                 .help("承認待ち・入力待ちのセッション数")
-                metric("OUTPUT / MIN", output, output == "—" ? Color.muted : Color.ink)
-                    .help("稼働中セッションの直近60秒の出力トークン数の合計。≥ は一部のみ取得できた下限値、— は未取得")
+                metric("TOKEN/S", output, output == "—" ? Color.muted : Color.ink)
+                    .help("稼働中セッションの合計出力速度（直近60秒の平均トークン数／秒）。≥ は一部のみ取得できた下限値、— は未取得")
             }
             .padding(.bottom, 9)
         }

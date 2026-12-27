@@ -87,3 +87,12 @@ extension Phase {
         }
     }
 }
+
+/// All providers report output totals for the trailing minute.
+enum OutputRate {
+    static func formatted(_ tokens: Int) -> String {
+        let rate = Double(tokens) / 60
+        let digits = rate > 0 && rate < 1 ? 2 : 1
+        return rate.formatted(.number.precision(.fractionLength(digits)))
+    }
+}
