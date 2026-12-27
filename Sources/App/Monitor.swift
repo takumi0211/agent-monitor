@@ -67,6 +67,7 @@ import Foundation
     var waiting: Int { rows.filter(\.attention).count }
     func apply(_ snapshot: SessionSnapshot) {
         let tasks = snapshot.visibleTasks
+        LauncherCache(settings).update(snapshot)
         let lanes = ActivityWindow.lanes(snapshot.rows, previous: activity, endingAt: snapshot.date)
         routingRows = snapshot.rows
         // Retain expired ancestors solely as connectors, never as active tasks.
@@ -90,11 +91,7 @@ import Foundation
         guard !scanning else { return }
         scanning = true
         let saved = settings.dictionary(forKey: "delegatedSessions") as? [String: String] ?? [:]
-        // Keep observed launcher IDs through process exit, without persisting process data.
-        let launchers = Dictionary(
-            uniqueKeysWithValues: routingRows.compactMap { row in
-                row.codexLauncher.map { (row.uid, $0) }
-            })
+        let launchers = LauncherCache(settings).links(at: Date())
         let excerpts = enabled && includeAll
         DispatchQueue.global(qos: .utility).async {
             let snapshot = SessionSnapshot.read(at: Date(), links: saved, excerpts: excerpts, launchers: launchers)

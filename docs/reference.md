@@ -22,7 +22,7 @@ Large logs, delayed writes, missing approvals, format changes, and unexpected ex
 
 When Codex starts Claude Code or Antigravity CLI with `-p` or `--print`, Agent checks the live process for an inherited `CODEX_THREAD_ID`. It accepts a UUID only when it matches a local Codex thread. Agent checks the exact environment key without decoding unrelated values. It never matches by timing, folder or model name.
 
-Agent remembers the observed link in memory after the worker exits. Jobs that finish between scans, processes that strip the ID, and jobs completed before Agent starts may appear separately. Use [a local report](#link-two-existing-sessions) for persistent links or to correct the grouping.
+Agent keeps the child and parent IDs in local preferences across restarts. Links survive missing scans and expire five minutes after the last live observation. Jobs that finish between scans, processes that strip the ID, and jobs completed before Agent first observes them may appear separately. Use [a local report](#link-two-existing-sessions) for persistent links or to correct the grouping.
 
 ## Optional Luna summaries
 

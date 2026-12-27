@@ -99,13 +99,21 @@ enum MonitorChecks {
         let host = Session(id: threadID, provider: .codex, title: "Host", phase: .running, updated: now)
         var workers = (0..<10).map {
             Session(
-                id: "worker-\($0)", provider: .claude, title: "Review", phase: .done, updated: now,
+                id: "worker-\($0)", provider: .claude, title: "Review", phase: .done, updated: now, pid: 123,
                 codexLauncher: threadID)
         }
         let delegations = SessionSnapshot.reconcile(
             [host, parent, approval] + workers, at: now, links: [:], reports: absent)
         precondition(delegations.filter { $0.parent == host.uid && $0.nativeParent == nil }.count == 10)
         precondition(delegations.first { $0.uid == approval.uid }?.parent == nil)
+        let recorder = Monitor(settings: settings)
+        recorder.apply(SessionSnapshot(date: now, rows: delegations, agyUnavailable: false))
+        let restartedMonitor = Monitor(settings: settings)
+        precondition(LauncherCache(settings).links(at: now).count == 10)
+        precondition(LauncherCache(settings).links(at: now)[workers[0].uid] == threadID)
+        restartedMonitor.apply(SessionSnapshot(date: now.addingTimeInterval(20), rows: [], agyUnavailable: false))
+        precondition(LauncherCache(settings).links(at: now.addingTimeInterval(20)).count == 10)
+        precondition(LauncherCache(settings).links(at: now.addingTimeInterval(301)).isEmpty)
         workers[0].parent = parent.uid
         let native = SessionSnapshot.reconcile([host, parent] + workers, at: now, links: [:], reports: absent)
         precondition(native.first { $0.uid == workers[0].uid }?.parent == parent.uid)
