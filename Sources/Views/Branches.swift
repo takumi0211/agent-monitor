@@ -125,20 +125,59 @@ struct Branches: View {
             .accessibilityLabel(label).accessibilityValue("\(count) tasks, \(waiting) waiting")
     }
 
+    @State private var pages = [Int: Int]()
+
+    private func levelView(_ level: BranchLevel, depth: Int) -> some View {
+        let selection = Binding<Int?>(
+            get: { level.index },
+            set: { value in
+                guard let value, value != level.index, (0..<level.count).contains(value) else { return }
+                pages = pages.filter { $0.key < depth }
+                pages[depth] = value
+            })
+        return BranchStrip(level: level, selection: selection, hover: hover) { entry in
+            ZStack {
+                leaf(entry.row, size: entry.count > 0 ? 25 : 29)
+                if entry.count > 0 {
+                    disclosure(entry.row, hidden: entry.folded, count: entry.count, waiting: entry.waiting)
+                        .offset(x: 10, y: 10)
+                }
+            }
+        }
+    }
+
+    private func slides(_ levels: [BranchLevel]) -> some View {
+        let top: CGFloat = parent == nil ? 39 : 81
+        let available = 190 - top
+        return ScrollView(.vertical) {
+            VStack(spacing: 0) {
+                ForEach(levels.indices, id: \.self) { depth in
+                    levelView(levels[depth], depth: depth)
+                }
+            }.frame(minHeight: available, alignment: .top)
+        }.scrollBounceBehavior(.basedOnSize, axes: .vertical)
+            .frame(width: 340, height: available)
+            .position(x: 170, y: top + available / 2)
+            .onChange(of: parent?.uid) { pages.removeAll() }
+    }
+
     var body: some View {
         let tree = TaskTree(model.treeRows, context: Set(model.contextRows.map(\.uid)))
         let closed = parent.map { folded.contains($0.uid) } ?? false
         let descendants = tree.entries(under: parent?.uid)
         let groups = Dictionary(uniqueKeysWithValues: descendants.filter { $0.count > 0 }.map { ($0.uid, $0) })
-        let visible = Set(tree.entries(under: parent?.uid, folded: folded).map(\.uid))
-        let plot = layout(visible: visible, tree: tree, children: descendants.map(\.row))
+        let entries = tree.entries(under: parent?.uid, folded: folded)
+        let visible = Set(entries.map(\.uid))
+        let compact = layout(visible: visible, tree: tree, children: descendants.map(\.row))
+        let compactIDs = Set(compact.nodes.map(\.uid))
+        let wide = !closed && (entries.count > 16 || entries.contains { !compactIDs.contains($0.uid) })
+        let levels = wide ? BranchLevel.make(entries, pages: pages) : []
+        let plot = wide ? Layout(nodes: [], points: [:], root: CGPoint(x: 170, y: 63), ownerY: 21) : compact
         let shown = closed ? [] : plot.nodes.filter { visible.contains($0.uid) }
         let multiple = parent != nil && tree.entries().filter { $0.depth == 0 && $0.count > 0 }.count > 1
         let hovered = shown.first { $0.uid == (hover ?? focused) }
         let roster = descendants.filter { !$0.context }.map(\.row)
-        let visibleIDs = Set(shown.map(\.uid))
-        let overflow = roster.filter { visible.contains($0.uid) && !visibleIDs.contains($0.uid) }
-        let leadSize: CGFloat = plot.ownerY == 30 ? 40 : 52
+        let leadSize: CGFloat = wide ? 36 : plot.ownerY == 30 ? 40 : 52
         return ZStack(alignment: .topLeading) {
             TimelineView(
                 .animation(minimumInterval: 1 / 24, paused: reduced || !shown.contains { $0.phase == .running })
@@ -174,7 +213,7 @@ struct Branches: View {
                 Rectangle().fill(Color.accentInk.opacity(0.46)).frame(width: 1, height: plot.root.y - plot.ownerY)
                     .position(x: 170, y: (plot.root.y + plot.ownerY) / 2).accessibilityHidden(true)
             }
-            MacOwner().position(x: 170, y: parent == nil ? plot.root.y : plot.ownerY)
+            MacOwner().position(x: 170, y: parent == nil && !wide ? plot.root.y : plot.ownerY)
             if let parent {
                 Button {
                     open(parent)
@@ -196,18 +235,7 @@ struct Branches: View {
                 )
                 .position(x: plot.root.x + leadSize / 2 + 12, y: plot.root.y)
             }
-            if !closed && !overflow.isEmpty {
-                Menu {
-                    ForEach(overflow, id: \.uid) { node in
-                        Button(model.name(node) + " · " + node.phase.label) { choose(node) }
-                    }
-                } label: {
-                    Text("+\(overflow.count)").foregroundStyle(
-                        overflow.contains(where: \.attention) ? Color.orange : Color.accentInk)
-                }
-                .menuStyle(.borderlessButton).fixedSize().help("Other agents").font(.system(size: 11)).position(
-                    x: multiple ? 266 : 305, y: 24)
-            }
+            if !levels.isEmpty { slides(levels) }
             if multiple {
                 arrow(-1).position(x: 29, y: 22)
                 arrow(1).position(x: 311, y: 22)

@@ -33,6 +33,8 @@ struct Navigation {
     private var serial = 0
     private(set) var folded = Set<String>()
 
+    private var missingFolds = Set<String>()
+
     // Keep the diagram independent of the right-hand outline.
     private(set) var foldedBranches = Set<String>()
 
@@ -47,6 +49,7 @@ struct Navigation {
     }
 
     mutating func fold(_ uid: String) {
+        missingFolds.remove(uid)
         if !folded.insert(uid).inserted { folded.remove(uid) }
         hover = nil
         jump = nil
@@ -76,7 +79,9 @@ struct Navigation {
     func entries(_ rows: [Session], context: Set<String>) -> [TaskTree.Entry] {
         switch activeScope(rows) {
         case .all: return TaskTree(rows, context: context).entries(folded: folded)
-        case .team: return TaskTree(rows, context: context).entries(under: lead(rows)?.uid, folded: folded)
+        case .team:
+            guard let root = lead(rows) else { return [] }
+            return TaskTree(rows, context: context).subtree(root: root.uid, folded: folded)
         case .live, .waiting: return filtered(rows).map { TaskTree.Entry(row: $0) }
         }
     }
@@ -110,7 +115,9 @@ struct Navigation {
     }
     func filtered(_ rows: [Session]) -> [Session] {
         switch activeScope(rows) {
-        case .team: return members(rows)
+        case .team:
+            guard let root = lead(rows) else { return [] }
+            return TaskTree(rows).subtree(root: root.uid).map(\.row)
         case .all: return rows
         case .live: return rows.filter { $0.phase == .running || $0.attention }
         case .waiting: return rows.filter { $0.attention }
@@ -133,8 +140,16 @@ struct Navigation {
         hover = nil
         close()
     }
+    mutating func switchScope(_ next: TaskScope, rows: [Session]) {
+        if next == .team, scope != .team, let root = lead(rows) {
+            folded.remove(root.uid)
+        }
+        show(next)
+    }
+
     mutating func showTeam(of uid: String) {
         chosen = uid
+        folded.remove(uid)
         show(.team)
     }
     mutating func close() {
@@ -192,7 +207,10 @@ struct Navigation {
     }
     // Keeps the pin at its last observed state, so a vanished task shows when it was last seen.
     mutating func refresh(_ rows: [Session], at date: Date?) {
-        folded.formIntersection(rows.map(\.uid))
+        // A provider can miss a single poll while its database is busy.
+        let absent = folded.subtracting(rows.map(\.uid))
+        folded.subtract(missingFolds.intersection(absent))
+        missingFolds = absent.intersection(folded)
         foldedBranches.formIntersection(rows.compactMap(\.parent))
         if let pin, let fresh = rows.first(where: { $0.uid == pin.uid }) {
             self.pin = fresh

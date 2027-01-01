@@ -67,6 +67,20 @@ import SwiftUI
             childViews(host).compactMap { ($0 as? NSScrollView)?.contentView.bounds.origin.y }.max() ?? 0
         }
         // Coordinates in the fixed 748 x 514 panel. Events stay inside this test process.
+        click(window, NSPoint(x: 580, y: 514 - 36))
+        capture("team-open")
+        func listHeight() -> CGFloat {
+            childViews(host).compactMap { ($0 as? NSScrollView)?.documentView?.frame.height }.max() ?? 0
+        }
+        let expandedHeight = listHeight()
+        click(window, NSPoint(x: 399, y: 514 - 90))
+        capture("team-closed")
+        precondition(listHeight() < expandedHeight, "Team root should fold its children")
+        click(window, NSPoint(x: 335, y: 514 - 313))
+        precondition(scrollY() > 400, "Diagram reveal must open the folded Team root")
+        capture("team-revealed")
+        click(window, NSPoint(x: 43, y: 514 - 74))
+        click(window, NSPoint(x: 620, y: 514 - 36))
         capture("before")
         precondition(scrollY() == 0)
         click(window, NSPoint(x: 230, y: 514 - 259))
@@ -102,13 +116,26 @@ import SwiftUI
         model.refreshed = Date()
         pause()
         capture("multi")
-        click(window, NSPoint(x: 22 + 157 + 19, y: 514 - 279))
+        click(window, NSPoint(x: 163, y: 514 - 229))
         capture("multi-fold")
         // After folding, both independent roots remain. Inspect the right-hand desktop node.
         click(window, NSPoint(x: 239, y: 514 - 297))
         capture("desktop")
         click(window, NSPoint(x: 335, y: 514 - 74))
         precondition(opened.last == desktop.id, "The independent desktop thread must be selectable")
+        click(window, NSPoint(x: 43, y: 514 - 74))
+        var deep = [leader]
+        for n in 1...6 {
+            var task = Session(id: "level-\(n)", provider: .claude, title: "Worker \(n)",
+                               phase: .running, updated: date, parent: deep.last!.uid)
+            task.model = "claude-opus-5-6"
+            deep.append(task)
+        }
+        model.rows = deep
+        model.refreshed = Date()
+        pause()
+        click(window, NSPoint(x: 580, y: 514 - 36))
+        capture("team-deep")
         window.orderOut(nil)
         popoverChecks()
         print("AppKit branch click / scroll / Open / missing task OK")

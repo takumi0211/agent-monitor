@@ -40,16 +40,26 @@ struct TaskList: View {
                         VStack(spacing: 0) {
                             HStack(spacing: 0) {
                                 if entry.depth > 0 || entry.count > 0 {
-                                    let inset = CGFloat(min(entry.depth, 3)) * 20 - 7
+                                    let inset = CGFloat(min(entry.depth, 3)) * 18 - 5
+                                    let end = inset + (entry.count > 0 ? 8 : 24)
                                     if entry.depth > 0 {
                                         Path { path in
                                             path.move(to: CGPoint(x: inset, y: 0))
                                             path.addLine(to: CGPoint(x: inset, y: 22))
                                             path.addQuadCurve(
                                                 to: CGPoint(x: inset + 6, y: 28), control: CGPoint(x: inset, y: 28))
-                                            path.addLine(to: CGPoint(x: inset + 10, y: 28))
+                                            path.addLine(to: CGPoint(x: end, y: 28))
                                         }.stroke(Color.accentInk.opacity(0.32), lineWidth: 1)
-                                            .frame(width: inset + 8, height: 56)
+                                            .frame(width: end, height: 56)
+                                            .overlay(alignment: .leading) {
+                                                if entry.depth >= 4 {
+                                                    Text("L\(entry.depth)")
+                                                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                                        .foregroundStyle(Color.accentInk)
+                                                        .lineLimit(1).minimumScaleFactor(0.7)
+                                                        .frame(width: 36).padding(.leading, 4)
+                                                }
+                                            }
                                             .accessibilityHidden(true)
                                     }
                                     if entry.count > 0 {

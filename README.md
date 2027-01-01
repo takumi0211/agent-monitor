@@ -41,7 +41,7 @@ The menu bar normally counts running tasks. **!** switches the count to tasks wa
 
 | View | What it shows |
 | --- | --- |
-| Team | Descendants of the selected parent, with nested groups |
+| Team | Selected parent and its descendants, with collapsible groups |
 | All | Running and waiting tasks, plus completed tasks from the last ten minutes and other inactive tasks from the last five minutes |
 | Live | Running and waiting tasks |
 | Wait | Requests for input or approval |
@@ -50,7 +50,7 @@ The menu bar normally counts running tasks. **!** switches the count to tasks wa
 
 - **Follow a thread.** The MacBook represents you. In **All**, independent threads share the first row under your Mac, even when another team is folded. Select a parent and choose **Team** to focus on its descendants. Use the arrows there to switch teams.
 - **Read the branches.** Green means running. Amber flags a request for input. A check mark indicates completion. Hover over a node for its name and summary, or click to inspect it.
-- **Fold a branch.** Use **−** and **+** in the diagram or the chevron in the list. The two views fold independently. **+N** opens [additional tasks](docs/reference.md#diagram-limits).
+- **Fold a branch.** Use **−** and **+** in the diagram or the chevron in the list. In **Team**, clicking a parent row also folds or expands its group. Nested groups remember their state when you reopen the parent. The two views fold independently. Swipe horizontally on a row or use its side arrows to [browse large teams](docs/reference.md#diagram-limits).
 - **Set a goal.** Right-click a task to edit its goal or give a subtask a local name. Rename titled parent threads in the source app. **Use automatic summary** clears both local overrides.
 
 ## Read token usage

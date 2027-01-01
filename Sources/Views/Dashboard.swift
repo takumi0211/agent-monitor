@@ -97,7 +97,10 @@ import SwiftUI
                 header.frame(height: 28)
                 TaskList(
                     entries: nav.entries(model.treeRows, context: Set(model.contextRows.map(\.uid))),
-                    selected: lead?.uid, fold: { nav.fold($0) }, select: { nav.select($0) }, open: toggle,
+                    selected: lead?.uid, fold: { nav.fold($0) }, select: { uid in
+                        if nav.activeScope(model.treeRows) == .team { nav.fold(uid) }
+                        else { nav.select(uid) }
+                    }, open: toggle,
                     edit: edit,
                     hover: nav.hover?.uid, track: { nav.track($0, .row, inside: $1) },
                     pinned: nav.pin?.uid, jump: nav.jump, finish: { nav.finish($0) }
@@ -175,7 +178,7 @@ import SwiftUI
     private func scopeButton(_ tab: TaskScope) -> some View {
         let selected: Bool = nav.activeScope(model.treeRows) == tab
         return Button {
-            nav.show(tab)
+            nav.switchScope(tab, rows: model.treeRows)
         } label: {
             Text(tab == .waiting && model.waiting > 0 ? "Wait (\(model.waiting))" : tab.rawValue)
                 .font(.system(size: 11, weight: .medium))
@@ -236,7 +239,7 @@ import SwiftUI
             )
             .foregroundStyle(Color.accentInk)
             Text(
-                "! の数字は入力・承認待ちの件数です。Team は選択した親の配下、All は実行中・待機中と完了後10分以内のタスクなどです。Activity には過去24時間の稼働を表示します。All では独立したスレッドが Mac の下に並びます。親を選び Team でその配下に絞れます。詳細は ⓘ または子の行から確認できます。Back で戻り、Open で元の画面に移動します。右クリックで表示名とゴールを編集できます。\n\nClaude Code・Codex・Antigravity のローカルログから状態を推定しています。ログに残らない承認待ちや終了は、反映が遅れたり実際と異なる場合があります。出力速度（token/s）は直近60秒の平均です。\n\n終了するには、メニューバーのアイコンを右クリックして「Quit Agent」を選びます。"
+                "! の数字は入力・承認待ちの件数です。Team は選択した親とその配下を表示します。親行か矢印を押すと、左の図とは独立して配下を開閉できます。All は実行中・待機中と完了後10分以内のタスクなどです。Activity には過去24時間の稼働を表示します。All では独立したスレッドが Mac の下に並びます。親を選び Team でその配下に絞れます。詳細は ⓘ または子の行から確認できます。Back で戻り、Open で元の画面に移動します。右クリックで表示名とゴールを編集できます。\n\nClaude Code・Codex・Antigravity のローカルログから状態を推定しています。ログに残らない承認待ちや終了は、反映が遅れたり実際と異なる場合があります。出力速度（token/s）は直近60秒の平均です。\n\n終了するには、メニューバーのアイコンを右クリックして「Quit Agent」を選びます。"
             )
             .font(.system(size: 12)).lineSpacing(4).foregroundStyle(Color.ink)
             .fixedSize(horizontal: false, vertical: true)

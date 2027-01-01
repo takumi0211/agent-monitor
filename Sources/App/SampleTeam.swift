@@ -3,6 +3,13 @@ import Foundation
 // --capture uses only synthetic tasks, never the local providers.
 func sampleTeam() -> [Session] {
     let now = Date()
+    if CommandLine.arguments.contains("--wide-team") {
+        return (0..<45).map { i in
+            Session(id: "demo-\(i)", provider: .claude, title: i == 0 ? "Team" : "Worker \(i)",
+                    phase: .running, started: now.addingTimeInterval(-120), updated: now,
+                    parent: i == 0 ? nil : Provider.claude.rawValue + "demo-0")
+        }
+    }
     let team: [(Provider, String, Phase, String, String)] = [
         (.claude, "Release preparation", .running, "Prepare the next release", "Agent"),
         (.codex, "Database migration", .approval, "Apply the reviewed schema", "Shell"),

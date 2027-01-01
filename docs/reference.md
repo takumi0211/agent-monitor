@@ -70,7 +70,7 @@ A CLI child follows its native parent to the terminal. Codex CLI lookup requires
 
 ## Diagram limits
 
-The overview reserves space for independent threads before laying out their children and grandchildren in up to 12 columns. A single flat team can show up to 26 direct subagents. Select an intermediate parent and choose **Team** to explore deeper levels. Open **+N** to inspect additional tasks, including deeper descendants.
+Large trees show up to eight agents per row at a time. Swipe sideways on a row or use its side arrows. Rows above stay fixed. Rows below show the children of the visible agents. The top arrows still switch teams. Scroll vertically for deeper levels. Click a node to reveal the corresponding task in the list.
 
 ## Team history and costs
 

@@ -15,6 +15,28 @@ struct NavigationChecks {
     }
 
     static func branches() {
+        for count in [44, 128] {
+            let large = [row("lead")] + (0..<count).map { row("child-\($0)", parent: "lead") }
+                + [row("nested", parent: "child-0"), row("deep", parent: "nested")]
+            let tree = TaskTree(large)
+            let entries = tree.entries(under: large[0].uid)
+            let levels = BranchLevel.make(entries, pages: [:])
+            precondition(levels.count == 3 && levels[0].count == (count + 7) / 8)
+            let first = levels[0]
+            let all = (0..<first.count).flatMap { first.slice($0).map(\.uid) }
+            precondition(all == large[1...count].map(\.uid))
+            let forest = BranchLevel.make(tree.entries(), pages: [1: first.count - 1])
+            precondition(forest[0].index == 0 && forest[1].index == first.count - 1)
+            precondition(forest[1].origins[large[0].uid] == 170)
+            precondition(forest.count == 2)
+            let folded = BranchLevel.make(tree.entries(folded: [large[0].uid]), pages: [:])
+            precondition(folded.count == 1 && folded[0].nodes.count == 1)
+        }
+        let nested = TaskTree(team()).entries()
+        let before = BranchLevel.make(nested, pages: [:])
+        let after = BranchLevel.make(nested, pages: [1: 5])
+        precondition(before[1].origins == after[1].origins && after[1].origins.count == 2)
+        precondition(after[1].slice(5).last?.row.id == "nested")
         let rows = team()
         let child = rows[35]
         for scope in TaskScope.allCases {
@@ -82,7 +104,7 @@ struct NavigationChecks {
     static func leadClicks() {
         let rows = team()
         let lead = rows[0]
-        for (scope, listed) in [(TaskScope.team, false), (.all, true), (.live, true), (.waiting, false)] {
+        for (scope, listed) in [(TaskScope.team, true), (.all, true), (.live, true), (.waiting, false)] {
             var nav = Navigation()
             nav.show(.all)
             nav.reveal(rows[5], rows: rows, seen: base)
@@ -91,11 +113,11 @@ struct NavigationChecks {
             precondition(nav.scope == scope && nav.pin?.uid == lead.uid)
             precondition(nav.jump?.uid == (listed ? lead.uid : nil))
         }
-        // An unlisted target also replaces a scroll that is still pending.
+        // The team root replaces the pending scroll to a child.
         var nav = Navigation()
         nav.revealBranch(rows[5], rows: rows, seen: base)
         nav.reveal(lead, rows: rows, seen: base)
-        precondition(nav.jump == nil && nav.pin?.uid == lead.uid)
+        precondition(nav.jump?.uid == lead.uid && nav.pin?.uid == lead.uid)
     }
 
     static func hover() {
@@ -165,7 +187,7 @@ struct NavigationChecks {
         click.toggle(rows[4], rows: partial, seen: base)
         lead.reveal(rows[1], rows: partial, seen: base)
         for opened in [branch, click, lead] {
-            precondition(opened.lead(rows)?.id == "busy" && opened.filtered(rows).map(\.id) == ["r"])
+            precondition(opened.lead(rows)?.id == "busy" && opened.filtered(rows).map(\.id) == ["busy", "r"])
             precondition(opened.listID(rows) == opened.listID(partial))
         }
         precondition(branch.jump?.uid == rows[4].uid)
@@ -194,7 +216,7 @@ struct NavigationChecks {
         let teamID = nav.listID(rows)
         nav.showTeam(of: rows[1].uid)
         precondition(nav.pin == nil && nav.listID(rows) != teamID)
-        precondition(nav.filtered(rows).map(\.id) == ["nested"])
+        precondition(nav.filtered(rows).map(\.id) == ["other", "nested"])
         nav.show(.all)
         let allID = nav.listID(rows)
         nav.showTeam(of: rows[0].uid)
@@ -264,6 +286,37 @@ struct NavigationChecks {
         let leaf = row("d", .approval, parent: "c")
         let rows = [b, a, child, row("e", parent: "b"), leaf]
         var nav = Navigation(initialScope: .all)
+        var transition = Navigation(initialScope: .all)
+        transition.select(a.uid)
+        transition.fold(a.uid)
+        transition.fold(child.uid)
+        transition.switchScope(.team, rows: rows)
+        precondition(transition.folded == [child.uid])
+        transition.refresh([a, b], at: base)
+        transition.refresh(rows, at: base.addingTimeInterval(5))
+        precondition(transition.folded == [child.uid])
+        transition.refresh([a, b], at: base.addingTimeInterval(10))
+        transition.refresh([a, b], at: base.addingTimeInterval(15))
+        precondition(transition.folded.isEmpty)
+        var teamNav = Navigation()
+        teamNav.showTeam(of: a.uid)
+        let outline = teamNav.entries(rows, context: [])
+        precondition(outline.map { $0.row.id } == ["a", "c", "d"])
+        precondition(outline.map(\.depth) == [0, 1, 2])
+        precondition(outline[0].count == 2 && outline[0].waiting == 1)
+        teamNav.fold(child.uid)
+        teamNav.fold(a.uid)
+        teamNav.refresh(rows, at: base)
+        let collapsed = teamNav.entries(rows, context: [a.uid])
+        precondition(collapsed.count == 1 && collapsed[0].context && collapsed[0].folded)
+        precondition(collapsed[0].waiting == 1 && collapsed[0].count == 2)
+        teamNav.fold(a.uid)
+        precondition(teamNav.entries(rows, context: []).map(\.uid) == [a.uid, child.uid])
+        precondition(teamNav.foldedBranches.isEmpty)
+        teamNav.revealBranch(leaf, rows: rows, seen: base)
+        precondition(teamNav.folded.isEmpty && teamNav.jump?.uid == leaf.uid)
+        teamNav.showTeam(of: child.uid)
+        precondition(teamNav.entries(rows, context: []).map(\.depth) == [0, 1])
         let tree = TaskTree(rows)
         let all = tree.entries()
         precondition(all.map { $0.row.id } == ["a", "c", "d", "b", "e"])

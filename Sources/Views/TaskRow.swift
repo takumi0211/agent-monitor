@@ -87,7 +87,13 @@ struct TaskRow: View {
                             Circle().fill(tint).frame(width: 4, height: 4)
                             Text(context ? "Parent" : row.phase.label).foregroundColor(context ? Color.muted : tint)
                                 .layoutPriority(2)
-                            if count > 0 {
+                            if count > 0 && nested && waiting == 0 {
+                                Label(String(count), systemImage: "arrow.turn.down.right")
+                                    .labelStyle(.titleAndIcon)
+                                    .foregroundStyle(Color.accentInk)
+                                    .accessibilityLabel("\(count) subagents")
+                                    .fixedSize()
+                            } else if count > 0 {
                                 Text(
                                     waiting > 0
                                         ? "· \(waiting) waiting"

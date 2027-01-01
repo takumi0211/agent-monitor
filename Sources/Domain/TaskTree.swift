@@ -73,7 +73,14 @@ struct TaskTree {
     }
 
     func entries(under lead: String? = nil, folded: Set<String> = []) -> [Entry] {
-        let starts = lead.map { children[$0] ?? [] } ?? roots
+        outline(from: lead.map { children[$0] ?? [] } ?? roots, folded: folded)
+    }
+
+    func subtree(root: String, folded: Set<String> = []) -> [Entry] {
+        outline(from: [root], folded: folded)
+    }
+
+    private func outline(from starts: [String], folded: Set<String>) -> [Entry] {
         var stack = starts.reversed().map { ($0, 0) }
         var result = [Entry]()
         while let (id, depth) = stack.popLast() {
